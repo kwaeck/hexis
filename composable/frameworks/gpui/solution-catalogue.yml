@@ -1,0 +1,125 @@
+# Solution Catalogue — GPUI
+# Verified GPUI and gpui-component (gpui-kit) capabilities, rules, and trade-offs.
+# Prioritizes upstream framework and component-library primitives over custom widgets.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Window Root, Overlay Host & Theme Initialization"
+    status: "Mandatory"
+    approved_package_or_implementation: "gpui_component::init(cx) + gpui_component::Root::new(view, window, cx)"
+    reference_example: "artifacts/application-shell-and-entity-pattern.md"
+    rules:
+      - "Call gpui_component::init(cx) once during Application::run startup before opening windows."
+      - "Wrap every window's root view in Root::new(view, window, cx) so dialogs, sheets, popovers, notifications, and theme state work."
+      - "Read colors and sizing via ActiveTheme (cx.theme()) rather than hardcoding hex colors."
+    verification: "App startup smoke test and light/dark theme toggle verification"
+    exceptions: "Pure gpui applications that intentionally do not depend on gpui-component"
+
+  - capability: "Workspace Layout, Split Panes & Dockable Panels"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::resizable (h_resizable, v_resizable, ResizablePanelGroup) and gpui_component::dock (DockArea)"
+    reference_example: "artifacts/gpui-component-selection-map.md"
+    rules:
+      - "Use h_resizable / v_resizable with ResizableState for 2- or 3-pane split workspaces."
+      - "Use DockArea when users need IDE-style draggable tabs, nested splits, edge docks, and serializable layouts."
+      - "Always pair flex_1() with min_w_0() / min_h_0() and overflow_hidden() on pane contents."
+    verification: "Manual resize walkthrough across narrow and wide window sizes plus layout state unit tests"
+    exceptions: "Simple single-pane utilities or dialogs may use plain h_flex() / v_flex() containers"
+
+  - capability: "Navigation, Tabs, Sidebars & Command Palette"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::{sidebar, tab, breadcrumb, command, menu, native_menu, toolbar}"
+    reference_example: "artifacts/gpui-component-selection-map.md"
+    rules:
+      - "Reuse Sidebar, Tab/TabBar, Breadcrumb, and Command (command palette) instead of building custom navigation chrome."
+      - "Use native_menu for OS menu bars and menu/popover for contextual menus."
+      - "Pair action-heavy workflows with gpui::actions! keybindings and gpui_component::kbd::Kbd shortcut hints."
+    verification: "Keyboard navigation and action dispatch tests via #[gpui::test]"
+    exceptions: "Domain-specific canvas or spatial navigation metaphors where standard bars do not fit"
+
+  - capability: "Forms, Text Inputs & Selection Controls"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::{input (Input, InputState, Textarea, NumberInput), select, combobox, checkbox, radio, switch, slider, stepper, form, time (date_picker, time_field, calendar)}"
+    reference_example: "artifacts/gpui-component-selection-map.md"
+    rules:
+      - "Create InputState entities once in view initialization or before opening dialogs; never construct them inside Render::render or open_dialog builders."
+      - "Use Select / Combobox, Switch, Checkbox, Radio, and Form wrappers rather than hand-styled div toggles."
+      - "Subscribe to InputEvent / change events with retained Subscriptions."
+    verification: "GPUI interaction tests covering input editing, validation state, and submission"
+    exceptions: "Highly specialized domain controls (e.g., custom timeline scrubbers) isolated in their own component"
+
+  - capability: "Document Presentation, Rich Text, Code Editing & Diffs"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::text (TextView::markdown, TextView::html, TextViewState), gpui_component::input (Editor, Rope), gpui_component::diff, gpui_component::highlighter"
+    reference_example: "artifacts/gpui-component-selection-map.md"
+    rules:
+      - "Use TextView::markdown / TextView::html for read-only formatted documents instead of hand-building Markdown renderers."
+      - "Use input::Editor (rope-backed) with highlighter for code or large structured text editing."
+      - "Use gpui_component::diff for read-only virtualized patch/diff viewing."
+    verification: "Visual verification with representative long documents, code blocks, and diffs in light and dark themes"
+    exceptions: "Plain single-line labels and short status messages should use Label or div text directly"
+
+  - capability: "Virtualized Lists, Data Tables & Hierarchical Trees"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::{virtual_list (v_virtual_list, h_virtual_list, VirtualListScrollHandle), table (Table, TableState, TableDelegate), list, searchable_list, tree} and gpui::uniform_list"
+    reference_example: "artifacts/gpui-component-selection-map.md"
+    rules:
+      - "Virtualize any list, log viewer, or table that can grow beyond a few dozen items."
+      - "Use gpui::uniform_list or gpui_component::list for fixed-height rows, v_virtual_list for variable-height rows, and Table/TableDelegate for multi-column grids."
+      - "Persist scroll handles on the owning Entity so scroll position survives re-renders."
+    verification: "Performance check with 10,000+ synthetic rows verifying smooth scrolling and bounded frame times"
+    exceptions: "Small bounded lists (< ~30 static items) may use ScrollableElement (.overflow_y_scrollbar())"
+
+  - capability: "Dialogs, Sheets, Popovers, Tooltips & Notifications"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::WindowExt (open_dialog, open_alert_dialog, open_sheet, push_notification), popover, tooltip, hover_card"
+    reference_example: "artifacts/application-shell-and-entity-pattern.md"
+    rules:
+      - "Use WindowExt::open_dialog / open_alert_dialog / open_sheet instead of manually layering absolute-positioned modal backdrops."
+      - "Keep dialog/sheet builder closures cheap and idempotent; create persistent entities beforehand and guard initial focus with a one-time Cell<bool>."
+      - "Use push_notification for transient feedback and inline Alert for persistent contextual errors."
+    verification: "Interactive test opening, focusing, submitting, and dismissing dialogs/sheets with Escape and keyboard navigation"
+    exceptions: "Custom floating tool palettes that must remain non-modal over a canvas"
+
+  - capability: "Loading, Empty & Error States"
+    status: "Mandatory"
+    approved_package_or_implementation: "gpui_component::{empty (Empty, EmptyHeader, EmptyContent), alert (Alert), skeleton (Skeleton), spinner (Spinner), progress (Progress)}"
+    reference_example: "artifacts/gpui-component-selection-map.md"
+    rules:
+      - "Every data-driven view must render explicit Loading, Empty, Error (with recovery action), and Populated states."
+      - "Use Empty for zero-data views with clear guidance and a primary action when applicable."
+      - "Use Alert for inline error banners and Skeleton/Spinner/Progress for in-flight background operations."
+    verification: "Tests or storybook/preview states exercising all four UI states"
+    exceptions: "Static purely decorative chrome that has no asynchronous or data-dependent state"
+
+  - capability: "Background Execution & UI Thread Responsiveness"
+    status: "Mandatory"
+    approved_package_or_implementation: "cx.background_executor().spawn(...) + cx.spawn(async move |this: WeakEntity<Self>, cx| ...) with stored Task handles"
+    reference_example: "artifacts/application-shell-and-entity-pattern.md"
+    rules:
+      - "Run all filesystem I/O, database queries, network requests, and heavy computation on background_executor (or an off-UI worker), never on the foreground UI thread."
+      - "Capture WeakEntity handles when updating UI state from async completions and call cx.notify() only after state changes."
+      - "Store Task handles on the owning entity for cancellable/replaceable operations so stale requests are cancelled automatically on drop."
+    verification: "GPUI async tests using TestAppContext background executor and manual responsiveness check under load"
+    exceptions: "Tiny in-memory computations taking well under 1 ms"
+
+  - capability: "Native Window Chrome & Decorations"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui_component::{TitleBar, WindowBorder, window_border, window_paddings} + gpui::WindowOptions"
+    reference_example: "artifacts/application-shell-and-entity-pattern.md"
+    rules:
+      - "Use TitleBar and window_border() for custom titlebars so macOS traffic lights, drag regions, and Linux/Windows window controls behave natively."
+      - "Do not hardcode OS-specific titlebar padding outside TitleBar."
+    verification: "Launch verification on target OS(es) checking drag, resize, minimize/maximize, and close behavior"
+    exceptions: "Applications that intentionally use standard OS server-side window decorations"
+
+  - capability: "UI Testing & Debug Inspection"
+    status: "Recommended"
+    approved_package_or_implementation: "gpui::test (TestAppContext, VisualTestContext) + gpui_component inspector (debug builds)"
+    reference_example: "#[gpui::test] fn test_view_interaction(cx: &mut TestAppContext) { ... }"
+    rules:
+      - "Keep domain logic in headless crates tested with standard cargo test."
+      - "Use #[gpui::test] with TestAppContext / VisualTestContext for view state, focus, action dispatch, and async task cancellation."
+      - "Use gpui-component's debug inspector and manual visual walkthroughs to catch layout clipping, overflow, and theme contrast issues."
+    verification: "cargo test across core and UI crates plus visual walkthrough before release"
+    exceptions: "Visual pixel-exact assertions are optional when layout/state tests plus manual walkthroughs are sufficient"

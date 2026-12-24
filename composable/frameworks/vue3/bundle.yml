@@ -1,0 +1,19 @@
+id: "vue3"
+name: "Vue 3 UI"
+version: "1.0.0"
+layer: "framework"
+summary: "Vue 3 + TypeScript + Composition API + Pinia + Vue Router + Zod + Vue I18n + BEM SCSS reference UI bundle."
+requires:
+  - "engineering-foundations"
+  - "ui-foundations"
+  - "web-ui"
+recommends: []
+conflicts_with:
+  - "react"
+compatible_languages:
+  - "web-ui"
+tags:
+  - "web"
+  - "ui"
+  - "vue3"
+  - "typescript"

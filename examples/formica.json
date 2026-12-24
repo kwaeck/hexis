@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "profiles": ["general", "rust", "vue3", "local-first"],
   "rules": {
     "vue3.services": "Use the local peer daemon's /api/workspace/v1/ boundary. Preserve origin, session and CSRF checks. Never open the store directly from the UI."

@@ -1,0 +1,13 @@
+id: "engineering-foundations"
+name: "Engineering Foundations"
+version: "1.0.0"
+layer: "foundation"
+summary: "Technology-independent engineering principles, modularity, testing, security, and human authority."
+requires: []
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "any"
+tags:
+  - "core"
+  - "architecture"

@@ -1,0 +1,70 @@
+# Solution Catalogue — Engineering Foundations
+# Technology-independent engineering practices and cross-cutting patterns.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Architectural Decision Tracking (ADRs)"
+    status: "Recommended"
+    approved_package_or_implementation: "Lightweight Markdown ADRs in docs/adr/ (or project-local context)"
+    reference_example: "artifacts/architecture-decision-record.md"
+    rules:
+      - "Record significant architectural choices, rejected alternatives, and consequences in short versioned Markdown files."
+      - "Keep ADRs immutable once accepted; supersede with a new ADR rather than rewriting history."
+      - "Use the same lightweight record for deliberate technical debt, including the trigger condition for paydown."
+    verification: "Human review during architecture or design sign-off"
+    exceptions: "Not required for trivial local refactors or reversible implementation details"
+
+  - capability: "Third-Party Dependency Evaluation & Auditing"
+    status: "Recommended"
+    approved_package_or_implementation: "Structured build-vs-buy evaluation + ecosystem vulnerability/license audit"
+    reference_example: "artifacts/dependency-evaluation-checklist.md"
+    rules:
+      - "Check standard library and existing project dependencies before introducing a new package."
+      - "Verify maintenance health, license compatibility, transitive footprint, and exit cost before adoption."
+      - "Isolate high-churn or vendor-specific dependencies behind a narrow internal boundary."
+    verification: "Automated lockfile/advisory audit in CI plus PR review of manifest diffs"
+    exceptions: "Throwaway prototypes explicitly isolated from production manifests"
+
+  - capability: "Structured Observability & Logging"
+    status: "Recommended"
+    approved_package_or_implementation: "Structured key-value logging with consistent severity levels and operation context"
+    reference_example: "Use the technology-specific bundle's structured logging library (e.g., tracing in Rust)"
+    rules:
+      - "Emit structured fields (operation, entity_id, duration_ms, error) rather than ad-hoc string concatenation."
+      - "Never log credentials, secrets, session tokens, or unnecessary PII."
+      - "Use error/warn for actionable anomalies, info for lifecycle milestones, and debug/trace for diagnostics."
+    verification: "Log redaction review and integration test assertions on critical failure paths"
+    exceptions: "Simple single-shot CLI tools may write concise human-readable diagnostics to stderr"
+
+  - capability: "Secret & Credential Management"
+    status: "Mandatory"
+    approved_package_or_implementation: "External secret store, OS keyring, or runtime environment injection (never committed files)"
+    reference_example: ".env.example with placeholder keys only; real secrets injected at runtime"
+    rules:
+      - "Never commit API keys, passwords, private keys, or session tokens to version control."
+      - "Document required environment variables with safe placeholder examples."
+      - "Rotate any credential immediately if accidentally exposed in logs or git history."
+    verification: "Pre-commit or CI secret scanning plus diff review"
+    exceptions: "Explicitly non-sensitive local test fixtures clearly marked as dummy values"
+
+  - capability: "Risk-Based Verification & Testing Strategy"
+    status: "Recommended"
+    approved_package_or_implementation: "Layered unit, integration, and targeted regression tests"
+    reference_example: "Pure domain unit tests + boundary integration tests + bug-reproducing regression tests"
+    rules:
+      - "Test pure domain logic and invariants with fast, deterministic unit tests."
+      - "Test persistence, serialization, and external boundaries with realistic integration tests rather than brittle mocks."
+      - "Add a regression test for every non-trivial bug fix."
+    verification: "Project test suite passing deterministically in CI without external network dependencies"
+    exceptions: "External live-API integration tests may be opt-in and excluded from default offline runs"
+
+  - capability: "Subprocess & External Command Execution Safety"
+    status: "Mandatory"
+    approved_package_or_implementation: "Argument-array process spawning with explicit timeouts and bounded output capture"
+    reference_example: "Pass executable + argv array directly; avoid shell string interpolation"
+    rules:
+      - "Never interpolate untrusted input into a shell command string."
+      - "Enforce explicit timeouts, bounded stdout/stderr capture, and deterministic child cleanup on cancellation."
+      - "Validate working directories and canonicalize file paths against directory traversal."
+    verification: "Unit/integration tests covering special characters, non-zero exit codes, and timeout cleanup"
+    exceptions: "Explicit user-configured shell hooks where shell semantics are the documented feature"

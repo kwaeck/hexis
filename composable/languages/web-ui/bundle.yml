@@ -1,0 +1,17 @@
+id: "web-ui"
+name: "Web / Node Basic UI"
+version: "1.0.0"
+layer: "language"
+summary: "Standalone Node.js + TypeScript web UI base (semantic HTML, CSS design tokens, WCAG a11y, XSS/CSRF safety, Playwright verification)."
+requires:
+  - "engineering-foundations"
+  - "ui-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "web-ui"
+tags:
+  - "node"
+  - "typescript"
+  - "ui"
+  - "web"

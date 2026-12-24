@@ -6,8 +6,10 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parent
 raw = (root / "hexis.json").read_bytes()
+from pack import build
+assert raw == build(), "Run python3 pack.py to refresh hexis.json"
 ref = json.loads(raw)
-assert len(raw) <= 512 * 1024 and ref["schema"] == 1
+assert len(raw) <= 512 * 1024 and ref["schema"] == 2
 assert re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", ref["version"])
 assert "general" in ref["profiles"]
 for profile, rules in ref["profiles"].items():

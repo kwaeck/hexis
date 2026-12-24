@@ -1,0 +1,14 @@
+id: "ui-foundations"
+name: "UI Foundations"
+version: "1.0.0"
+layer: "foundation"
+summary: "Shared UI principles: component reuse hierarchy, design tokens, 5-state coverage, accessibility, and rendered visual verification."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "any"
+tags:
+  - "ui"
+  - "verification"

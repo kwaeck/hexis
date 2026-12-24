@@ -1,0 +1,34 @@
+# Solution Catalogue — ClickHouse Add-On
+# Columnar OLAP patterns and Rust/Python client trade-offs.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Rust ClickHouse Client"
+    status: "Recommended"
+    approved_package_or_implementation: "clickhouse (official HTTP RowBinary async crate with serde) or klickhouse (native TCP protocol when native-protocol features are required)"
+    reference_example: "Use client.inserter::<Row>('events') with explicit max_rows / max_bytes / period batching"
+    rules:
+      - "Use buffered Inserter batching rather than inserting one row per call."
+      - "Always bind query parameters with .bind(...) rather than format!() string interpolation."
+    verification: "Integration test against ephemeral clickhouse/clickhouse-server container"
+    exceptions: "None"
+
+  - capability: "Python ClickHouse Client"
+    status: "Recommended"
+    approved_package_or_implementation: "clickhouse-connect (official HTTP client, Arrow/Pandas/Polars support); alternative: asynch (native TCP asyncio) if native protocol is required"
+    reference_example: "client.insert('events', rows, column_names=[...]) in batches; pass parameters={...} on query()"
+    rules:
+      - "Insert in batches (or use async_insert) and offload synchronous clickhouse-connect calls from FastAPI async def routes."
+      - "Always pass query parameters via parameters={...}, never f-strings."
+    verification: "Integration test verifying schema DDL, batched insert, and parameterized analytical query"
+    exceptions: "None"
+
+  - capability: "Schema & Retention Governance"
+    status: "Recommended"
+    approved_package_or_implementation: "Versioned SQL migrations (dbmate, golang-migrate, or Alembic/custom runner) with explicit MergeTree ORDER BY, PARTITION BY, and TTL"
+    reference_example: "artifacts/README.md"
+    rules:
+      - "Keep PARTITION BY coarse (monthly/daily) and put low-cardinality filter columns first in ORDER BY."
+      - "Define retention TTL rules explicitly on high-volume event/telemetry tables."
+    verification: "Apply migrations cleanly to a fresh ClickHouse container and run EXPLAIN indexes = 1 on key queries"
+    exceptions: "None"

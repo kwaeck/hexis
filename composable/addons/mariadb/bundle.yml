@@ -1,0 +1,16 @@
+id: "mariadb"
+name: "MariaDB"
+version: "1.0.0"
+layer: "addon"
+summary: "Relational OLTP engineering with MariaDB (InnoDB, utf8mb4, strict SQL mode, pooling, indexing, online migrations)."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "any"
+tags:
+  - "database"
+  - "oltp"
+  - "sql"
+  - "mariadb"

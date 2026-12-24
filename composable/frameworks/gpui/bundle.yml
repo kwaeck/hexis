@@ -1,0 +1,20 @@
+id: "gpui"
+name: "GPUI"
+version: "1.0.0"
+layer: "framework"
+summary: "Native Rust desktop UI engineering with GPUI and gpui-component (gpui-kit)."
+requires:
+  - "engineering-foundations"
+  - "ui-foundations"
+  - "rust"
+  - "rust-ui"
+recommends: []
+conflicts_with:
+  - "egui"
+compatible_languages:
+  - "rust"
+tags:
+  - "rust"
+  - "ui"
+  - "desktop"
+  - "gpui"

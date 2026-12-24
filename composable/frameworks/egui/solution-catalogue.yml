@@ -1,0 +1,54 @@
+# Solution Catalogue — egui
+# Curated egui / eframe ecosystem crates and patterns with trade-offs.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Application Shell, Windowing & Persistence"
+    status: "Recommended"
+    approved_package_or_implementation: "eframe (native desktop + optional WebAssembly) with persistence feature"
+    reference_example: "artifacts/eframe-and-async-pattern.md"
+    rules:
+      - "Use eframe as the standard desktop shell unless embedding egui into a custom wgpu/winit engine."
+      - "Keep update() fast and reactive; call ctx.request_repaint() from background threads when new data arrives."
+    verification: "App launch smoke test and idle CPU/GPU check"
+    exceptions: "Game engines or custom wgpu renderers may integrate egui-winit + egui-wgpu directly"
+
+  - capability: "Tables, Strip Layouts & Image Loading"
+    status: "Recommended"
+    approved_package_or_implementation: "egui_extras (TableBuilder, StripBuilder, install_image_loaders)"
+    reference_example: "TableBuilder::new(ui).columns(...).body(|body| body.rows(row_h, count, ...))"
+    rules:
+      - "Use TableBuilder with body.rows(...) for virtualized multi-column tables."
+      - "Install image loaders once at startup via egui_extras::install_image_loaders(&cc.egui_ctx)."
+    verification: "Performance check with 10,000+ rows"
+    exceptions: "Simple 2-column key-value forms can use built-in egui::Grid"
+
+  - capability: "Dockable Panes & Multi-Panel Workspaces"
+    status: "Context-dependent"
+    approved_package_or_implementation: "egui_dock (docking tabs & splits) or egui_tiles (flexible tile trees)"
+    reference_example: "Use built-in SidePanel/CentralPanel for simple layouts; add egui_dock or egui_tiles for IDE-style workspaces"
+    rules:
+      - "Start with built-in SidePanel + TopBottomPanel + CentralPanel before adding a docking crate."
+      - "Persist dock/tile layout state with serde and provide a 'Reset Layout' action."
+    verification: "Manual drag/split/close/reset walkthrough"
+    exceptions: "Simple 1- or 2-pane utilities need only built-in panels"
+
+  - capability: "Charts, Plots & Rich Markdown"
+    status: "Context-dependent"
+    approved_package_or_implementation: "egui_plot (interactive 2D plots) and egui_commonmark (Markdown rendering)"
+    reference_example: "Cache CommonMarkCache on the owning view struct across frames"
+    rules:
+      - "Persist CommonMarkCache across frames rather than recreating it in update()."
+      - "Use egui_plot for time-series, scatter, and bar charts instead of hand-drawing shapes on Painter."
+    verification: "Visual verification in both light and dark egui visuals"
+    exceptions: "Custom CAD/spatial canvases should use egui::Painter directly"
+
+  - capability: "Headless UI Testing"
+    status: "Recommended"
+    approved_package_or_implementation: "egui_kittest (Harness for headless interaction, query, and snapshot testing)"
+    reference_example: "Harness::new_ui(|ui| { ... })"
+    rules:
+      - "Test widget state transitions, disabled states, and keyboard/click interactions headlessly with egui_kittest."
+      - "Keep domain logic tests in headless <app>-core."
+    verification: "cargo test"
+    exceptions: "Quick throwaway prototypes may rely on manual walkthroughs"

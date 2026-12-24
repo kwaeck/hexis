@@ -1,0 +1,16 @@
+id: "clickhouse"
+name: "ClickHouse"
+version: "1.0.0"
+layer: "addon"
+summary: "Columnar OLAP modeling (MergeTree), ORDER BY / PARTITION BY design, batched ingestion, and query optimization."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "any"
+tags:
+  - "analytics"
+  - "olap"
+  - "database"
+  - "clickhouse"

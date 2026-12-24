@@ -1,0 +1,134 @@
+# Hexis Composable Bundle Registry & Compatibility Manifest
+schema_version: "1.0"
+name: "hexis"
+version: "0.2.0"
+
+layers:
+  - id: "foundation"
+    label: "Foundations"
+    order: 1
+    description: "Technology-independent engineering and UI principles."
+  - id: "language"
+    label: "Languages & Platform Bases"
+    order: 2
+    description: "Core language and platform runtime conventions."
+  - id: "framework"
+    label: "Frameworks & UI Toolkits"
+    order: 3
+    description: "Specific web frameworks and desktop/browser UI toolkits."
+  - id: "addon"
+    label: "Infrastructure & Data Add-Ons"
+    order: 4
+    description: "Stack-agnostic capabilities (secrets, streaming, OLAP, OLTP) composable with any compatible language."
+
+validation_rules:
+  - "Every bundle's `requires` list must be included in the selected bundle set (a UI may auto-select missing requirements)."
+  - "If a bundle defines `compatible_languages` (other than `any`), at least one matching language bundle must be selected (e.g., `gpui` cannot be paired with `python` alone)."
+  - "Bundles listed in `conflicts_with` cannot be combined in a single-stack selection (e.g., `gpui` + `egui`, `fastapi` + `django`, `vue3` + `react`)."
+  - "Polyglot projects (e.g., Python FastAPI backend + Vue 3 frontend) are valid because both required language bases (`python` and `web-ui`) are selected."
+
+bundles:
+  - id: "engineering-foundations"
+    path: "foundations/engineering-foundations"
+  - id: "ui-foundations"
+    path: "foundations/ui-foundations"
+  - id: "rust"
+    path: "languages/rust"
+  - id: "rust-ui"
+    path: "languages/rust-ui"
+  - id: "python"
+    path: "languages/python"
+  - id: "web-ui"
+    path: "languages/web-ui"
+  - id: "gpui"
+    path: "frameworks/gpui"
+  - id: "egui"
+    path: "frameworks/egui"
+  - id: "fastapi"
+    path: "frameworks/fastapi"
+  - id: "django"
+    path: "frameworks/django"
+  - id: "vue3"
+    path: "frameworks/vue3"
+  - id: "react"
+    path: "frameworks/react"
+  - id: "vault"
+    path: "addons/vault"
+  - id: "kafka"
+    path: "addons/kafka"
+  - id: "clickhouse"
+    path: "addons/clickhouse"
+  - id: "mariadb"
+    path: "addons/mariadb"
+
+presets:
+  - id: "rust-gpui-desktop"
+    name: "Rust Desktop App (GPUI)"
+    bundles:
+      - "engineering-foundations"
+      - "ui-foundations"
+      - "rust"
+      - "rust-ui"
+      - "gpui"
+
+  - id: "rust-egui-desktop"
+    name: "Rust Desktop Tool (egui)"
+    bundles:
+      - "engineering-foundations"
+      - "ui-foundations"
+      - "rust"
+      - "rust-ui"
+      - "egui"
+
+  - id: "rust-backend-service"
+    name: "Rust Backend / Worker Service"
+    bundles:
+      - "engineering-foundations"
+      - "rust"
+
+  - id: "python-fastapi-service"
+    name: "Python FastAPI Service"
+    bundles:
+      - "engineering-foundations"
+      - "python"
+      - "fastapi"
+
+  - id: "python-django-app"
+    name: "Python Django Application"
+    bundles:
+      - "engineering-foundations"
+      - "python"
+      - "django"
+
+  - id: "node-basic-ui"
+    name: "Standalone Node Basic UI"
+    bundles:
+      - "engineering-foundations"
+      - "ui-foundations"
+      - "web-ui"
+
+  - id: "vue3-web-app"
+    name: "Vue 3 Web UI"
+    bundles:
+      - "engineering-foundations"
+      - "ui-foundations"
+      - "web-ui"
+      - "vue3"
+
+  - id: "react-web-app"
+    name: "React Web UI"
+    bundles:
+      - "engineering-foundations"
+      - "ui-foundations"
+      - "web-ui"
+      - "react"
+
+  - id: "fastapi-vue3-fullstack"
+    name: "Full-Stack FastAPI + Vue 3"
+    bundles:
+      - "engineering-foundations"
+      - "ui-foundations"
+      - "python"
+      - "fastapi"
+      - "web-ui"
+      - "vue3"

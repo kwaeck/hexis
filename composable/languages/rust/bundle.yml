@@ -1,0 +1,14 @@
+id: "rust"
+name: "Rust"
+version: "1.0.0"
+layer: "language"
+summary: "Idiomatic Rust engineering practices, Cargo workspaces, async/concurrency, resource lifecycle, and curated crate catalogue."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "rust"
+tags:
+  - "rust"
+  - "systems"

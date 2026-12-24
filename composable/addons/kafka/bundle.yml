@@ -1,0 +1,15 @@
+id: "kafka"
+name: "Apache Kafka"
+version: "1.0.0"
+layer: "addon"
+summary: "Event streaming, partitioning, idempotent consumers, manual offset commits, DLQs, and schema governance."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "any"
+tags:
+  - "streaming"
+  - "messaging"
+  - "kafka"

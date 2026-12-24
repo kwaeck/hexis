@@ -1,0 +1,34 @@
+# Solution Catalogue — UI Foundations
+# Toolkit-independent UI engineering practices.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Component-Library-First Implementation"
+    status: "Mandatory"
+    approved_package_or_implementation: "5-step escalation: direct component -> configured -> composed -> documented local extension -> isolated custom widget"
+    reference_example: "See the active UI toolkit bundle (gpui, egui, vue3, react, web-ui) for concrete component maps"
+    rules:
+      - "Map UI requirements to existing toolkit/library components before writing custom widgets."
+      - "Document genuine library gaps before implementing isolated local extensions."
+    verification: "Design/code review confirming reuse before custom primitives"
+    exceptions: "Specialized domain canvases (e.g., node editors, CAD viewports, custom charts)"
+
+  - capability: "Five-State UI Coverage"
+    status: "Mandatory"
+    approved_package_or_implementation: "Explicit Loading, Empty, Partial, Error (with recovery), and Success states on every data-driven view"
+    reference_example: "artifacts/ui-verification-protocol.md"
+    rules:
+      - "Never leave a data-driven panel blank during loading, empty results, or errors."
+      - "Translate technical errors into user-actionable messages with retry paths while logging details."
+    verification: "Interactive or automated tests exercising all five states"
+    exceptions: "Static purely decorative chrome without async or data-dependent state"
+
+  - capability: "Rendered Visual & Interaction Verification"
+    status: "Mandatory"
+    approved_package_or_implementation: "Live render / screenshot walkthrough across themes, viewport widths, keyboard navigation, and UI states"
+    reference_example: "artifacts/ui-verification-protocol.md"
+    rules:
+      - "Never sign off on UI changes solely from source code inspection."
+      - "Verify light/dark themes, narrow/wide resizing, focus order, and zero uncaught runtime errors."
+    verification: "Recorded verification checklist or automated E2E/visual test run"
+    exceptions: "Pure non-visual domain refactors that do not alter rendering"

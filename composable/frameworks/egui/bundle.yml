@@ -1,0 +1,20 @@
+id: "egui"
+name: "egui"
+version: "1.0.0"
+layer: "framework"
+summary: "Native Rust immediate-mode desktop UI engineering with egui and eframe."
+requires:
+  - "engineering-foundations"
+  - "ui-foundations"
+  - "rust"
+  - "rust-ui"
+recommends: []
+conflicts_with:
+  - "gpui"
+compatible_languages:
+  - "rust"
+tags:
+  - "rust"
+  - "ui"
+  - "desktop"
+  - "egui"

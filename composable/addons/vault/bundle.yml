@@ -1,0 +1,15 @@
+id: "vault"
+name: "HashiCorp Vault"
+version: "1.0.0"
+layer: "addon"
+summary: "Secrets management, workload auth, dynamic credentials, and lease renewal with HashiCorp Vault / OpenBao."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "any"
+tags:
+  - "security"
+  - "secrets"
+  - "vault"

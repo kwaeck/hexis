@@ -1,0 +1,17 @@
+id: "rust-ui"
+name: "Rust UI"
+version: "1.0.0"
+layer: "language"
+summary: "Toolkit-independent native Rust desktop UI base: headless core separation, frame budgets, cross-platform desktop hygiene."
+requires:
+  - "engineering-foundations"
+  - "ui-foundations"
+  - "rust"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "rust"
+tags:
+  - "rust"
+  - "ui"
+  - "desktop"

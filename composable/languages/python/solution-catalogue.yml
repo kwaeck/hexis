@@ -1,0 +1,73 @@
+# Solution Catalogue — Python
+# Core Python tooling and ecosystem packages shared across frameworks and CLIs.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Environment, Virtualenv & Dependency Management"
+    status: "Recommended"
+    approved_package_or_implementation: "uv (pyproject.toml + uv.lock); alternatives: Poetry or Hatch when already standardized"
+    reference_example: "uv sync --frozen && uv run pytest"
+    rules:
+      - "Always isolate dependencies in a project-local .venv managed by uv (respect PEP 668)."
+      - "Commit uv.lock for deployable applications and services."
+    verification: "uv lock --check && uv run pytest"
+    exceptions: "Existing repos standardized on Poetry/PDM should stay consistent unless migrating intentionally"
+
+  - capability: "Linting, Formatting & Static Type Checking"
+    status: "Recommended"
+    approved_package_or_implementation: "ruff (format + lint) + mypy or pyright"
+    reference_example: "uv run ruff format --check && uv run ruff check && uv run mypy src tests"
+    rules:
+      - "Configure Ruff and mypy/pyright in pyproject.toml and enforce in CI."
+      - "Use targeted # type: ignore[code] with rationale instead of blanket ignores."
+    verification: "ruff format --check && ruff check && mypy src"
+    exceptions: "None"
+
+  - capability: "Data Validation & Typed Configuration"
+    status: "Recommended"
+    approved_package_or_implementation: "pydantic (v2) + pydantic-settings; stdlib dataclasses(frozen=True, slots=True) for trusted internal value objects"
+    reference_example: "BaseSettings with SecretStr for runtime configuration"
+    rules:
+      - "Validate untrusted external inputs (HTTP, files, env vars) at system boundaries with Pydantic v2."
+      - "Keep internal domain value objects lightweight with frozen dataclasses when schema validation is not needed."
+    verification: "Unit tests covering invalid input rejection and config defaults"
+    exceptions: "Minimal zero-dependency scripts may validate with stdlib dataclasses"
+
+  - capability: "HTTP Client"
+    status: "Recommended"
+    approved_package_or_implementation: "httpx (sync Client and async AsyncClient); alternative: aiohttp for high-throughput async streaming"
+    reference_example: "Reuse a single Client/AsyncClient with explicit httpx.Timeout(...)"
+    rules:
+      - "Always configure explicit timeouts; never make unbounded HTTP requests."
+      - "Never use synchronous requests inside asyncio coroutines."
+    verification: "Unit tests using httpx.MockTransport or respx"
+    exceptions: "Legacy codebases already standardized on requests in synchronous-only code"
+
+  - capability: "Structured Logging"
+    status: "Recommended"
+    approved_package_or_implementation: "structlog (JSON in prod, console in dev); alternative: stdlib logging for small CLIs"
+    reference_example: "logger.info('job_completed', job_id=job_id, duration_ms=elapsed)"
+    rules:
+      - "Configure logging in application entry points only; libraries emit to named loggers without installing handlers."
+      - "Never log credentials, tokens, or unnecessary PII."
+    verification: "Test assertions verifying structured fields and secret redaction"
+    exceptions: "Tiny single-file scripts may write concise messages to stderr"
+
+  - capability: "CLI Frameworks"
+    status: "Context-dependent"
+    approved_package_or_implementation: "typer (type-annotated CLIs) or click (mature composable CLIs); stdlib argparse for zero-dependency scripts"
+    reference_example: "Use typer for typed multi-command developer CLIs; argparse for zero-dep ops scripts"
+    rules:
+      - "Keep CLI argument parsing thin and delegate logic to testable Python functions."
+    verification: "CLI tests via CliRunner or subprocess invocation"
+    exceptions: "None"
+
+  - capability: "Testing & Property Testing"
+    status: "Recommended"
+    approved_package_or_implementation: "pytest + pytest-asyncio (when async) + hypothesis (property testing for parsers/invariants)"
+    reference_example: "uv run pytest -q"
+    rules:
+      - "Use tmp_path and isolated fixtures so tests never mutate shared state or require internet access."
+      - "Add hypothesis tests for non-trivial parsers, encoders, or state machines."
+    verification: "uv run pytest"
+    exceptions: "None"

@@ -1,0 +1,18 @@
+id: "fastapi"
+name: "FastAPI"
+version: "1.0.0"
+layer: "framework"
+summary: "Python HTTP API services with FastAPI, Pydantic v2, SQLAlchemy 2.0/Alembic, and httpx."
+requires:
+  - "engineering-foundations"
+  - "python"
+recommends: []
+conflicts_with:
+  - "django"
+compatible_languages:
+  - "python"
+tags:
+  - "python"
+  - "api"
+  - "backend"
+  - "fastapi"

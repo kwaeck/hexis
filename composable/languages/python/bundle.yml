@@ -1,0 +1,14 @@
+id: "python"
+name: "Python"
+version: "1.0.0"
+layer: "language"
+summary: "Idiomatic Python core: uv + pyproject.toml, PEP 668, strict typing, Ruff, Pydantic v2/dataclasses, structured logging, and pytest."
+requires:
+  - "engineering-foundations"
+recommends: []
+conflicts_with: []
+compatible_languages:
+  - "python"
+tags:
+  - "python"
+  - "backend"

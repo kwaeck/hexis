@@ -1,0 +1,18 @@
+id: "django"
+name: "Django"
+version: "1.0.0"
+layer: "framework"
+summary: "Python web applications and APIs with Django, ORM/migration hygiene, HTMX/Ninja/DRF, and pytest-django."
+requires:
+  - "engineering-foundations"
+  - "python"
+recommends: []
+conflicts_with:
+  - "fastapi"
+compatible_languages:
+  - "python"
+tags:
+  - "python"
+  - "web"
+  - "backend"
+  - "django"

@@ -1,0 +1,19 @@
+id: "react"
+name: "React"
+version: "1.0.0"
+layer: "framework"
+summary: "Modern React (19+) + TypeScript UI engineering with TanStack Query, accessible primitives, Zod forms, and Playwright."
+requires:
+  - "engineering-foundations"
+  - "ui-foundations"
+  - "web-ui"
+recommends: []
+conflicts_with:
+  - "vue3"
+compatible_languages:
+  - "web-ui"
+tags:
+  - "web"
+  - "ui"
+  - "react"
+  - "typescript"

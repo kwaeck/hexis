@@ -1,0 +1,27 @@
+{
+  "schema": 2,
+  "version": "0.2.0",
+  "profiles": {
+    "general": {
+      "intent": "Describe the human intent and the smallest observable outcome that would confirm it. Keep decisions and unresolved questions visible.",
+      "simplicity": "Reuse existing mechanisms. Before adding a dependency or abstraction, identify what could be removed or combined.",
+      "evidence": "Exercise the changed behaviour with executable tests. Record what was actually verified and what remains uncertain.",
+      "boundaries": "Keep credentials, private data and machine-local paths out of published artifacts. Preserve user changes and ask before destructive actions.",
+      "scope": "Apply domain conventions only when this project selects them. Surface contradictions before implementation.",
+      "review": "Keep changes inspectable. Explain unusually large files, significant architectural changes and new dependencies."
+    },
+    "rust": {
+      "errors": "Handle recoverable errors explicitly and preserve their cause. Keep unsafe code isolated and document its invariants.",
+      "testing": "Use the workspace toolchain, lockfile and existing test conventions. Run formatting and the relevant Cargo tests."
+    },
+    "vue3": {
+      "interface": "Use Vue 3 and TypeScript with existing project components and tooling. Keep keyboard navigation, focus, empty and failure states usable.",
+      "services": "Use the project’s documented service boundary. Validate responses and avoid hardcoded endpoints and credentials.",
+      "testing": "Use the repository’s package manager and scripts for type checks, component tests and critical browser paths."
+    },
+    "local-first": {
+      "offline": "Preserve local operation when connectivity disappears. Distinguish local persistence from confirmed remote delivery.",
+      "disclosure": "Make sharing explicit. Keep preferences local and verify permissions independently of discovery."
+    }
+  }
+}

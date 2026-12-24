@@ -1,0 +1,95 @@
+# Solution Catalogue — Python FastAPI
+# Curated problem-oriented Python & FastAPI ecosystem packages with trade-offs.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Python Environment & Dependency Management"
+    status: "Recommended"
+    approved_package_or_implementation: "uv (pyproject.toml + uv.lock); alternatives: Poetry or Hatch when already standardized"
+    reference_example: "uv sync --frozen && uv run pytest"
+    rules:
+      - "Commit pyproject.toml and lockfile (uv.lock) for all deployable FastAPI applications."
+      - "Never run bare pip install against system Python (respect PEP 668)."
+    verification: "uv lock --check && uv run pytest"
+    exceptions: "Existing repositories standardized on Poetry or PDM should keep their existing manager unless migrating intentionally"
+
+  - capability: "Web Framework & ASGI Server"
+    status: "Recommended"
+    approved_package_or_implementation: "fastapi + uvicorn (development & containers) or gunicorn with uvicorn.workers.UvicornWorker / Granian (multi-worker production)"
+    reference_example: "artifacts/service-and-router-pattern.md"
+    rules:
+      - "Use an app factory (create_app()) and lifespan context manager for deterministic startup and teardown."
+      - "Run multiple worker processes in production only when CPU/GIL scaling is needed; size workers to container CPU limits."
+    verification: "Startup/shutdown lifespan test and /healthz / /readyz checks"
+    exceptions: "Serverless/FaaS deployments may wrap ASGI with Mangum"
+
+  - capability: "Schema Validation & Configuration"
+    status: "Recommended"
+    approved_package_or_implementation: "pydantic (v2) + pydantic-settings"
+    reference_example: "artifacts/service-and-router-pattern.md"
+    rules:
+      - "Define separate request, response, and persistence models rather than leaking ORM objects directly."
+      - "Use pydantic-settings with SecretStr for environment-driven configuration and fail fast on startup."
+    verification: "Unit tests validating schema edge cases and config loading"
+    exceptions: "None for FastAPI projects"
+
+  - capability: "Relational Persistence & Migrations"
+    status: "Context-dependent"
+    approved_package_or_implementation: "SQLAlchemy 2.0 (async with asyncpg/aiosqlite or sync with psycopg) + Alembic; alternatives: psycopg 3 raw SQL or SQLModel for small apps"
+    reference_example: "Typed Mapped[] models with explicit selectinload/joinedload and Alembic migrations"
+    rules:
+      - "Use SQLAlchemy 2.0 + Alembic as the default for non-trivial relational services."
+      - "Set explicit eager loading in async sessions to prevent MissingGreenlet and N+1 queries."
+      - "Consider raw psycopg 3 or sqlc-style queries when SQL complexity makes ORM mapping counterproductive."
+    verification: "Integration tests running Alembic upgrade head against a fresh test database"
+    exceptions: "Stateless proxy/orchestration services with no local database"
+
+  - capability: "HTTP Client for Upstream Calls"
+    status: "Recommended"
+    approved_package_or_implementation: "httpx (AsyncClient managed in app lifespan)"
+    reference_example: "Create a single httpx.AsyncClient in lifespan with explicit timeouts and connection limits"
+    rules:
+      - "Never use synchronous requests inside async def FastAPI routes."
+      - "Reuse a shared AsyncClient instance across requests and always configure explicit connect/read timeouts."
+    verification: "Tests using httpx MockTransport or respx"
+    exceptions: "Sync def endpoints may use httpx.Client with explicit timeouts"
+
+  - capability: "Structured Logging & Tracing"
+    status: "Recommended"
+    approved_package_or_implementation: "structlog (JSON in production, console in dev) + OpenTelemetry (opentelemetry-instrumentation-fastapi) when distributed tracing is needed"
+    reference_example: "Bind request_id via contextvars middleware; emit structured key-value events"
+    rules:
+      - "Emit structured logs with request correlation IDs and latency metrics; never log Authorization headers or secrets."
+      - "Add OpenTelemetry only when exporting to a real tracing/metrics backend."
+    verification: "Middleware test asserting correlation ID propagation and secret redaction"
+    exceptions: "Small internal services may use stdlib logging with a JSON formatter"
+
+  - capability: "Background Jobs & Durable Queues"
+    status: "Context-dependent"
+    approved_package_or_implementation: "FastAPI BackgroundTasks (short best-effort tasks) vs ARQ / Taskiq / Dramatiq / Celery (durable retryable jobs)"
+    reference_example: "Use durable queues for webhooks, emails, billing, and multi-second processing"
+    rules:
+      - "Never rely on in-process BackgroundTasks for work that must survive process restarts or requires retries."
+      - "Choose ARQ/Taskiq for lightweight async Redis queues, or Dramatiq/Celery for mature multi-broker workflows."
+    verification: "Worker integration tests covering idempotency and retry behavior"
+    exceptions: "Services with no asynchronous post-response work"
+
+  - capability: "Linting, Formatting & Static Type Checking"
+    status: "Recommended"
+    approved_package_or_implementation: "ruff (format + lint) + mypy or pyright"
+    reference_example: "uv run ruff format --check && uv run ruff check && uv run mypy src tests"
+    rules:
+      - "Configure Ruff and mypy/pyright in pyproject.toml and enforce in CI."
+      - "Prefer narrow # type: ignore[code] with explanation over blanket ignores."
+    verification: "ruff format --check && ruff check && mypy src"
+    exceptions: "None"
+
+  - capability: "Automated API & Integration Testing"
+    status: "Recommended"
+    approved_package_or_implementation: "pytest + pytest-asyncio + httpx (ASGITransport) + polyfactory / factory-boy (optional fixtures)"
+    reference_example: "artifacts/service-and-router-pattern.md"
+    rules:
+      - "Test HTTP contracts, status codes, validation errors, auth boundaries, and DB transactions end-to-end with httpx.AsyncClient."
+      - "Use app.dependency_overrides cleanly (and clear overrides in fixture teardown) instead of fragile monkeypatching."
+    verification: "uv run pytest"
+    exceptions: "Pure sync FastAPI apps may use fastapi.testclient.TestClient"

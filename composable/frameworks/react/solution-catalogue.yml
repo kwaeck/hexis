@@ -1,0 +1,72 @@
+# Solution Catalogue — React
+# Curated problem-oriented React ecosystem packages with trade-offs.
+# Conforms to the Hexis solution-catalogue.yml schema.
+
+solutions:
+  - capability: "Server State, Caching & Async Mutations"
+    status: "Recommended"
+    approved_package_or_implementation: "@tanstack/react-query (TanStack Query); alternative: SWR for minimal read-heavy apps"
+    reference_example: "artifacts/component-and-server-state-pattern.md"
+    rules:
+      - "Use TanStack Query for all backend data fetching, caching, background refetching, and mutation invalidation."
+      - "Do not hand-roll useEffect + fetch + loading/error booleans for server resources."
+    verification: "Component tests covering loading, empty, error+retry, and populated states"
+    exceptions: "Purely static or local-only apps with no remote API calls"
+
+  - capability: "Client-Side Routing"
+    status: "Context-dependent"
+    approved_package_or_implementation: "@tanstack/react-router (end-to-end type-safe routes & search params) or react-router (widely adopted standard)"
+    reference_example: "Keep pagination, filters, and active tabs in typed URL search params"
+    rules:
+      - "Choose one router per application and validate URL search parameters with Zod or router schemas."
+    verification: "Playwright navigation and deep-link reload tests"
+    exceptions: "Single-screen embedded widgets"
+
+  - capability: "Accessible UI Primitives & Component Libraries"
+    status: "Recommended"
+    approved_package_or_implementation: "Radix UI / Base UI / React Aria primitives (or shadcn/ui patterns over Tailwind/CSS tokens) + Lucide icons (lucide-react)"
+    reference_example: "Reuse accessible Dialog, Popover, Select, Tabs, and Tooltip primitives instead of custom div modals"
+    rules:
+      - "Never hand-roll accessible modals, comboboxes, or menus when a vetted primitive exists."
+      - "Theme primitives through semantic CSS custom properties."
+    verification: "Keyboard navigation and screen-reader role tests in Testing Library / Playwright"
+    exceptions: "Projects with an organization-mandated React design system must use that library first"
+
+  - capability: "Forms & Schema Validation"
+    status: "Recommended"
+    approved_package_or_implementation: "react-hook-form + @hookform/resolvers/zod + zod (or @tanstack/react-form + zod)"
+    reference_example: "Derive form TypeScript types via z.infer<typeof FormSchema>"
+    rules:
+      - "Validate form inputs with Zod schemas and expose accessible inline field errors."
+      - "Disable submit actions while mutations are pending to prevent duplicate submissions."
+    verification: "Form validation and submission unit tests"
+    exceptions: "Single-input search bars may use uncontrolled forms or simple useState"
+
+  - capability: "Shared Client UI State"
+    status: "Context-dependent"
+    approved_package_or_implementation: "React useState/useReducer + Context (local & low-frequency) or zustand (cross-tree client UI state)"
+    reference_example: "Keep server data in TanStack Query; use Zustand only for shared client-only state"
+    rules:
+      - "Prefer local state or URL search params before introducing a global store."
+      - "Never duplicate server cache inside Zustand or Redux."
+    verification: "Unit tests on store actions and selectors"
+    exceptions: "Large legacy apps already standardized on Redux Toolkit"
+
+  - capability: "Virtualized Lists & Data Tables"
+    status: "Recommended"
+    approved_package_or_implementation: "@tanstack/react-virtual + @tanstack/react-table"
+    reference_example: "Virtualize tables and feeds exceeding ~100 rows"
+    rules:
+      - "Always virtualize unbounded or large lists/tables to keep DOM node count bounded."
+    verification: "Performance check with 10,000+ rows in browser DevTools"
+    exceptions: "Paginated tables with small page sizes (e.g., 25–50 rows)"
+
+  - capability: "Error Boundaries & Testing"
+    status: "Recommended"
+    approved_package_or_implementation: "react-error-boundary + vitest + @testing-library/react + @playwright/test"
+    reference_example: "artifacts/component-and-server-state-pattern.md"
+    rules:
+      - "Wrap route outlets and independent widgets in ErrorBoundary with a reset/retry fallback."
+      - "Query elements by accessible role/label in Testing Library rather than CSS class selectors."
+    verification: "vitest run && playwright test"
+    exceptions: "None"
