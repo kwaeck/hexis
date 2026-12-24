@@ -1,5 +1,7 @@
 # Hexis
 
+A shared space of capabilities for AI engineering.
+
 A versioned engineering reference for Ichor. The reference contains guidance as plain JSON. Keep organisation and product requirements in their own repositories.
 
 ## Choose the rules
