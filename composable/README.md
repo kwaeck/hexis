@@ -47,6 +47,6 @@ composable/
 ## Composition Rules
 
 1. **No duplication across layers**: Higher layers (`frameworks/`, `addons/`) assume their parent layers (`foundations/`, `languages/`) are active and only specify delta guidance.
-2. **Project isolation**: Project-specific overrides belong in `<project-repo>/context/` or project/work amendments — never silently mutate these reusable source bundles.
+2. **Project isolation**: Project-specific overrides belong in `<project-repo>/context/` or project-local overrides — never silently mutate these reusable source bundles.
 3. **Add-ons are stack-agnostic**: Bundles under `addons/` document universal operational/architectural invariants plus concise client/library trade-offs for the languages that commonly consume them (Rust, Python, Node/TS).
 4. **Uniform normativity levels**: Every bundle distinguishes **`[Mandatory]`**, **`[Recommended]`**, **`[Investigate]`**, and **`[Context-dependent]`**.

@@ -1,4 +1,4 @@
-"""Check examples and optionally compare the reference embedded in an Ichor checkout."""
+"""Check examples and optionally compare against an embedded hexis.json copy."""
 import json
 import re
 import sys
@@ -21,6 +21,7 @@ for path in (root / "examples").glob("*.json"):
     keys = {f"{p}.{k}" for p in example["profiles"] for k in ref["profiles"][p]}
     assert example.get("rules", {}).keys() <= keys, path
 if len(sys.argv) > 1:
-    asset = Path(sys.argv[1]) / "crates/ichor-core/assets/hexis.json"
+    target = Path(sys.argv[1])
+    asset = target / "hexis.json" if target.is_dir() else target
     assert asset.read_bytes() == raw, "Embedded reference differs"
 print("Verified Hexis", ref["version"])

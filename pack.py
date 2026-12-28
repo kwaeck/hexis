@@ -1,4 +1,4 @@
-"""Build Ichor's data-only reference from the editable Hexis sources."""
+"""Build the data-only Hexis reference from the editable sources."""
 import json
 from pathlib import Path
 import re
