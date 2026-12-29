@@ -23,7 +23,7 @@ python3 implementations/python/hexis_init.py \
 
 ## 2. Instruction Extractor (`hexis_extract.py`)
 
-Resolves a `hexis.json` reference, user/project `.hexis.json` layers, enabled `library-available/` entries, and `.hexis/*.d/` drop-ins into Markdown or JSON:
+Resolves a `hexis.json` reference, user/project `.hexis.json` layers, enabled `library/` entries, and `.hexis/*.d/` drop-ins into Markdown or JSON:
 
 ```bash
 python3 implementations/python/hexis_extract.py \

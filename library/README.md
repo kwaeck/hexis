@@ -30,7 +30,7 @@ In a project's `.hexis.json`, select entries with exact IDs, group wildcards (`*
 
 ```json
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "profiles": ["general", "rust"],
   "library": [
     "rust/*",
