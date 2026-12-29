@@ -20,7 +20,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import hexis_extract as hx  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_CHECKS_DIR = REPO_ROOT / "checks"
 
 SKIP_DIRS = {
     ".git",
@@ -42,6 +41,8 @@ SKIP_DIRS = {
 
 SEVERITY_RANK = {"error": 3, "warning": 2, "info": 1}
 SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
+VALID_SEVERITIES = set(SEVERITY_RANK.keys())
+VALID_KINDS = {"regex", "file_forbid", "manifest_forbid"}
 
 
 def _iter_project_files(project_dir: Path) -> list[Path]:
@@ -70,21 +71,62 @@ def _matches_any_glob(rel_posix: str, name: str, globs: list[str]) -> bool:
     return any(fnmatch.fnmatch(name, g) or fnmatch.fnmatch(rel_posix, g) for g in globs)
 
 
-def _load_checks(checks_dirs: list[Path], active_tags: set[str]) -> list[dict[str, Any]]:
+def _validate_check_entry(chk: dict[str, Any], source: str) -> None:
+    cid = str(chk.get("id", "")).strip()
+    if not cid:
+        raise hx.HexisError(f"Check missing 'id' in {source}")
+    if chk.get("disabled"):
+        return
+    severity = str(chk.get("severity", "warning")).strip()
+    if severity not in VALID_SEVERITIES:
+        raise hx.HexisError(f"Invalid severity {severity!r} in check {cid!r} ({source})")
+    kind = str(chk.get("kind", "regex")).strip()
+    if kind not in VALID_KINDS:
+        raise hx.HexisError(f"Invalid kind {kind!r} in check {cid!r} ({source})")
+    if kind == "regex":
+        pattern = str(chk.get("pattern", ""))
+        if not pattern:
+            raise hx.HexisError(f"Regex check {cid!r} missing pattern ({source})")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise hx.HexisError(f"Invalid regex in check {cid!r} ({source}): {exc}") from exc
+
+
+def _load_checks(
+    packaged_checks: list[dict[str, Any]],
+    external_checks_dir: Path | None,
+    project_checks_dir: Path,
+    active_tags: set[str],
+) -> list[dict[str, Any]]:
+    """Load checks with deterministic precedence:
+    1. Packaged checks from hexis.json["checks"]
+    2. Optional external --checks-dir
+    3. Project-local .hexis/checks.d/*.yml (highest precedence; supports disabled: true)
+    """
     by_id: dict[str, dict[str, Any]] = {}
-    for d in checks_dirs:
+
+    for chk in packaged_checks:
+        _validate_check_entry(chk, "hexis.json")
+        by_id[str(chk["id"]).strip()] = dict(chk)
+
+    for d in (external_checks_dir, project_checks_dir):
+        if d is None:
+            continue
+        if d == external_checks_dir and not d.is_dir():
+            raise hx.HexisError(f"External checks directory not found: {d}")
         if not d.is_dir():
             continue
         for yml in sorted(d.glob("*.yml")) + sorted(d.glob("*.yaml")):
             parsed = hx.parse_yaml(yml.read_text(encoding="utf-8"))
             for chk in (parsed.get("checks") or []):
-                cid = str(chk.get("id", "")).strip()
-                if not cid:
-                    continue
+                _validate_check_entry(chk, str(yml))
+                cid = str(chk["id"]).strip()
                 if chk.get("disabled"):
                     by_id.pop(cid, None)
-                    continue
-                by_id[cid] = chk
+                else:
+                    by_id[cid] = dict(chk)
+
     active: list[dict[str, Any]] = []
     for chk in by_id.values():
         profiles = set(chk.get("profiles") or ["general"])
@@ -97,7 +139,7 @@ def _load_checks(checks_dirs: list[Path], active_tags: set[str]) -> list[dict[st
 def _run_checks(
     project_dir: Path,
     checks: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], int]:
     findings: list[dict[str, Any]] = []
     files = _iter_project_files(project_dir)
 
@@ -182,7 +224,7 @@ def _run_checks(
                             )
 
     findings.sort(key=lambda f: (-SEVERITY_RANK.get(f["severity"], 0), f["file"], f["line"], f["check_id"]))
-    return findings
+    return findings, len(files)
 
 
 def _run_native_auditors(project_dir: Path, active_profiles: set[str]) -> list[dict[str, Any]]:
@@ -226,7 +268,10 @@ def _run_native_auditors(project_dir: Path, active_profiles: set[str]) -> list[d
 
 
 def _discover_boundary_files(project_dir: Path) -> list[str]:
-    boundary_keywords = ("auth", "login", "session", "route", "router", "api", "handler", "middleware", "security", "db", "sql", "migration", "vault")
+    boundary_keywords = (
+        "auth", "login", "session", "route", "router", "api",
+        "handler", "middleware", "security", "db", "sql", "migration", "vault",
+    )
     found: list[str] = []
     for path in _iter_project_files(project_dir):
         rel = path.relative_to(project_dir).as_posix()
@@ -238,30 +283,38 @@ def _discover_boundary_files(project_dir: Path) -> list[str]:
     return found[:30]
 
 
-# ---------------------------------------------------------------------------
-# Formatters: text, SARIF 2.1.0, and LLM review-prompt
-# ---------------------------------------------------------------------------
-
-def _render_text(findings: list[dict[str, Any]], auditors: list[dict[str, Any]]) -> str:
-    lines: list[str] = []
-    if not findings:
-        lines.append("hexis-scan: no findings.")
-    else:
-        for f in findings:
-            rule_ref = f" -> {f['hexis_rule']}" if f["hexis_rule"] else ""
-            lines.append(
-                f"{f['file']}:{f['line']} [{f['severity'].upper()}] ({f['check_id']}{rule_ref}) {f['message']}"
-            )
-            if f["remediation"]:
-                lines.append(f"  fix: {f['remediation']}")
+def _render_text(
+    status: str,
+    active_checks: int,
+    inspected_files: int,
+    findings: list[dict[str, Any]],
+    auditors: list[dict[str, Any]],
+) -> str:
+    lines: list[str] = [
+        f"hexis-scan: {status} ({len(findings)} findings, {active_checks} active checks, {inspected_files} files inspected)."
+    ]
+    for f in findings:
+        rule_ref = f" -> {f['hexis_rule']}" if f["hexis_rule"] else ""
+        lines.append(
+            f"{f['file']}:{f['line']} [{f['severity'].upper()}] ({f['check_id']}{rule_ref}) {f['message']}"
+        )
+        if f["remediation"]:
+            lines.append(f"  fix: {f['remediation']}")
     if auditors:
         lines.append("\nEcosystem auditors:")
         for a in auditors:
             lines.append(f"  - {a['tool']}: {a['status']}")
+            if a["status"] in ("findings", "error") and a.get("output"):
+                lines.append(f"    {a['output'].splitlines()[0][:140]}")
     return "\n".join(lines) + "\n"
 
 
-def _render_sarif(findings: list[dict[str, Any]], version: str) -> dict[str, Any]:
+def _render_sarif(
+    findings: list[dict[str, Any]],
+    version: str,
+    active_checks: int,
+    inspected_files: int,
+) -> dict[str, Any]:
     rules_map: dict[str, dict[str, Any]] = {}
     results = []
     for f in findings:
@@ -300,6 +353,10 @@ def _render_sarif(findings: list[dict[str, Any]], version: str) -> dict[str, Any
                         "rules": list(rules_map.values()),
                     }
                 },
+                "properties": {
+                    "activeChecks": active_checks,
+                    "inspectedFiles": inspected_files,
+                },
                 "results": results,
             }
         ],
@@ -308,6 +365,8 @@ def _render_sarif(findings: list[dict[str, Any]], version: str) -> dict[str, Any
 
 def _render_review_prompt(
     doc: dict[str, Any],
+    active_checks: int,
+    inspected_files: int,
     findings: list[dict[str, Any]],
     boundary_files: list[str],
 ) -> str:
@@ -317,16 +376,17 @@ def _render_review_prompt(
         "Focus on concrete, reproducible issues with file paths, line numbers, and minimal fixes.\n\n",
         f"- **Hexis version**: `{doc['version']}`\n",
         f"- **Active profiles**: {', '.join(doc['profiles'])}\n",
-        f"- **Selected library entries**: {len(doc['library'])}\n\n",
+        f"- **Selected library entries**: {len(doc['library'])}\n",
+        f"- **Static scan coverage**: {active_checks} active checks across {inspected_files} files\n\n",
         "## 1. Active Mandatory Security Constraints\n\n",
     ]
     mandatory_lines = []
     for rule in doc["rules"]:
         for line in rule["text"].splitlines():
-            if "[Mandatory]" in line:
-                mandatory_lines.append(f"- ({rule['key']}) {line.lstrip('*- ').strip()}")
+            if "`[Mandatory]`" in line and not line.strip().startswith("* **`[Mandatory]`**: Non-negotiable"):
+                mandatory_lines.append(f"- ({rule['key']}) {hx._strip_mandatory_prefix(line)}")
     for entry in doc["library"]:
-        if entry.get("status", "").lower() == "mandatory":
+        if entry.get("status", "").lower() == "mandatory" or entry.get("source") == "project":
             mandatory_lines.append(
                 f"- ({entry['id']}) **{entry['capability']}**: {entry['approved_package_or_implementation']}"
             )
@@ -388,7 +448,6 @@ def _parse_cargo_sbom(project_dir: Path) -> list[dict[str, Any]]:
 
 def _parse_python_sbom(project_dir: Path) -> list[dict[str, Any]]:
     components: list[dict[str, Any]] = []
-    # 1. uv.lock (TOML)
     for lock in sorted(project_dir.rglob("uv.lock")):
         if any(p in SKIP_DIRS for p in lock.relative_to(project_dir).parts[:-1]):
             continue
@@ -406,7 +465,6 @@ def _parse_python_sbom(project_dir: Path) -> list[dict[str, Any]]:
                         "properties": [{"name": "hexis:manifest", "value": lock.relative_to(project_dir).as_posix()}],
                     }
                 )
-    # 2. requirements*.txt
     req_re = re.compile(r"^([A-Za-z0-9_.-]+)\s*==\s*([A-Za-z0-9_.+-]+)")
     for req in sorted(project_dir.rglob("requirements*.txt")):
         if any(p in SKIP_DIRS for p in req.relative_to(project_dir).parts[:-1]):
@@ -452,16 +510,12 @@ def _parse_npm_sbom(project_dir: Path) -> list[dict[str, Any]]:
     return components
 
 
-def generate_sbom(
-    project_dir: Path,
-    doc: dict[str, Any] | None,
-) -> dict[str, Any]:
+def generate_sbom(project_dir: Path, doc: dict[str, Any] | None) -> dict[str, Any]:
     raw_components = (
         _parse_cargo_sbom(project_dir)
         + _parse_python_sbom(project_dir)
         + _parse_npm_sbom(project_dir)
     )
-    # Deduplicate by purl in deterministic order
     seen: set[str] = set()
     components: list[dict[str, Any]] = []
     for comp in sorted(raw_components, key=lambda c: (c["purl"], c["name"], c["version"])):
@@ -482,12 +536,7 @@ def generate_sbom(
         "version": 1,
         "metadata": {
             "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "tools": [
-                {
-                    "name": "hexis-scan",
-                    "version": doc["version"] if doc else "0.3.0",
-                }
-            ],
+            "tools": [{"name": "hexis-scan", "version": doc["version"] if doc else "0.3.1"}],
             "component": {
                 "type": "application",
                 "name": project_dir.resolve().name,
@@ -497,10 +546,6 @@ def generate_sbom(
         "components": components,
     }
 
-
-# ---------------------------------------------------------------------------
-# CLI entry point
-# ---------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
@@ -515,7 +560,17 @@ def main(argv: list[str] | None = None) -> int:
     common.add_argument("--output", type=Path, default=None, help="Write output to a file instead of stdout")
 
     p_scan = sub.add_parser("scan", parents=[common], help="Scan project using Hexis stack-aware security rules")
-    p_scan.add_argument("--checks-dir", type=Path, default=DEFAULT_CHECKS_DIR, help="Base checks/ YAML directory")
+    p_scan.add_argument(
+        "--checks-dir",
+        type=Path,
+        default=None,
+        help="Optional external checks/ directory to overlay on top of packaged hexis.json checks",
+    )
+    p_scan.add_argument(
+        "--allow-empty-checks",
+        action="store_true",
+        help="Do not treat zero active checks as a configuration error",
+    )
     p_scan.add_argument(
         "--format",
         choices=("text", "json", "sarif", "review-prompt"),
@@ -540,8 +595,9 @@ def main(argv: list[str] | None = None) -> int:
     user_cfg = None if args.no_user_config else hx.default_user_config()
 
     try:
+        ref = hx.load_reference(args.reference)
         doc = hx.extract(args.reference, args.project, user_cfg)
-    except hx.HexisError as exc:
+    except (hx.HexisError, OSError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -557,16 +613,44 @@ def main(argv: list[str] | None = None) -> int:
     active_tags = set(doc["profiles"]) | {e["id"] for e in doc["library"]} | {
         e["id"].split("/", 1)[0] for e in doc["library"]
     }
-    checks_dirs = [args.checks_dir, args.project / ".hexis" / "checks.d"]
-    checks = _load_checks(checks_dirs, active_tags)
-    findings = _run_checks(args.project, checks)
+    try:
+        checks = _load_checks(
+            list(ref.get("checks") or []),
+            args.checks_dir,
+            args.project / ".hexis" / "checks.d",
+            active_tags,
+        )
+    except (hx.HexisError, OSError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+
+    if not checks and not args.allow_empty_checks:
+        print(
+            "error: no applicable security checks loaded (0 active checks). "
+            "Verify hexis.json contains packaged checks or pass --allow-empty-checks explicitly.",
+            file=sys.stderr,
+        )
+        return 2
+
+    findings, inspected_files = _run_checks(args.project, checks)
     auditors = _run_native_auditors(args.project, set(doc["profiles"])) if args.run_auditors else []
+    auditor_failed = any(a.get("status") in ("findings", "error") for a in auditors)
+
+    if not checks:
+        status = "no_applicable_checks"
+    elif findings or auditor_failed:
+        status = "findings"
+    else:
+        status = "ok"
 
     if args.format == "json":
         rendered = json.dumps(
             {
+                "status": status,
                 "version": doc["version"],
                 "profiles": doc["profiles"],
+                "active_checks": len(checks),
+                "inspected_files": inspected_files,
                 "findings": findings,
                 "auditors": auditors,
             },
@@ -574,12 +658,16 @@ def main(argv: list[str] | None = None) -> int:
             ensure_ascii=False,
         ) + "\n"
     elif args.format == "sarif":
-        rendered = json.dumps(_render_sarif(findings, doc["version"]), indent=2, ensure_ascii=False) + "\n"
+        rendered = json.dumps(
+            _render_sarif(findings, doc["version"], len(checks), inspected_files),
+            indent=2,
+            ensure_ascii=False,
+        ) + "\n"
     elif args.format == "review-prompt":
         boundary_files = _discover_boundary_files(args.project)
-        rendered = _render_review_prompt(doc, findings, boundary_files)
+        rendered = _render_review_prompt(doc, len(checks), inspected_files, findings, boundary_files)
     else:
-        rendered = _render_text(findings, auditors)
+        rendered = _render_text(status, len(checks), inspected_files, findings, auditors)
 
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
@@ -588,7 +676,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.fail_on != "none":
         threshold = SEVERITY_RANK[args.fail_on]
-        if any(SEVERITY_RANK.get(f["severity"], 0) >= threshold for f in findings):
+        if auditor_failed or any(SEVERITY_RANK.get(f["severity"], 0) >= threshold for f in findings):
             return 1
     return 0
 

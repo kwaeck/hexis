@@ -6,7 +6,7 @@ Idiomatic Python engineering practices shared across CLI tools, libraries, FastA
 
 ## 1. Environments, Packaging & Project Layout
 
-* **`[Mandatory]`** Never run bare `pip install` against system Python (respect PEP 668 externally managed environments). Always use a project-local virtual environment managed via **`uv`** (`pyproject.toml` + `uv.lock`) or an already-standardized lockfile manager (Poetry/Hatch).
+* **`[Mandatory]`** Never run bare `pip install` against system Python (respect PEP 668 externally managed environments). Always use a project-local virtual environment managed via `pyproject.toml` and the project's approved lockfile tool.
 * **`[Recommended]`** Use the `src/` layout (`src/<package>/`) for libraries and multi-module services so tests import the installed package rather than accidentally shadowing it from the repo root.
 * **`[Recommended]`** Pin `requires-python` in `pyproject.toml` and commit the lockfile for all deployable applications.
 
@@ -15,8 +15,8 @@ Idiomatic Python engineering practices shared across CLI tools, libraries, FastA
 ## 2. Static Typing & Data Modeling
 
 * **`[Recommended]`** Type-annotate all public function signatures, class attributes, and module boundaries using modern Python syntax (`list[str]`, `dict[str, int]`, `T | None`, `collections.abc.Sequence`).
-* **`[Recommended]`** Run `mypy` or `pyright` in CI. Avoid `Any` at internal boundaries; narrow external/untrusted payloads at the edge using **Pydantic v2** or explicit validation.
-* **`[Recommended]`** Prefer `@dataclass(frozen=True, slots=True)` for internal value objects and **Pydantic v2** `BaseModel` for external wire/config/file boundaries. Avoid passing deeply nested untyped `dict[str, Any]` bags between modules.
+* **`[Recommended]`** Run a static type checker in CI. Avoid `Any` at internal boundaries; narrow external/untrusted payloads at the edge using the project's approved schema validation library or explicit validation.
+* **`[Recommended]`** Prefer `@dataclass(frozen=True, slots=True)` for internal value objects and typed boundary schemas for external wire/config/file contracts. Avoid passing deeply nested untyped `dict[str, Any]` bags between modules.
 
 ---
 
@@ -31,12 +31,12 @@ Idiomatic Python engineering practices shared across CLI tools, libraries, FastA
 
 ## 4. Logging, Configuration & Security
 
-* **`[Recommended]`** Use `structlog` (or JSON-formatted stdlib `logging`) with structured key-value fields rather than `print()` in services and libraries. Configure log handlers in the application entry point only — never in library modules.
-* **`[Mandatory]`** Load secrets and environment configuration via `pydantic-settings` (`SecretStr`) or explicit environment loaders; never commit `.env` files containing real credentials.
+* **`[Recommended]`** Use structured key-value logging (via the project's approved logging library or JSON-formatted stdlib `logging`) rather than `print()` in services and libraries. Configure log handlers in the application entry point only — never in library modules.
+* **`[Mandatory]`** Load secrets and environment configuration via typed settings with secret redaction or explicit environment loaders; never commit `.env` files containing real credentials.
 
 ---
 
 ## 5. Formatting, Linting & Testing
 
-* **`[Mandatory]`** Run `ruff format --check`, `ruff check`, static type checking (`mypy` or `pyright`), and `pytest` before considering work complete.
-* **`[Recommended]`** Prefer `pytest` fixtures over heavy inheritance-based test classes, use `tmp_path` for isolated filesystem tests, and add `hypothesis` property tests for parsers, serializers, and complex invariants.
+* **`[Mandatory]`** Run the project's configured formatter, linter, static type checker, and test suite before considering work complete.
+* **`[Recommended]`** Prefer composable test fixtures over heavy inheritance-based test classes, use isolated temporary directories for filesystem tests, and add property-based tests for parsers, serializers, and complex invariants.

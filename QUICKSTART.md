@@ -96,7 +96,7 @@ Update `.hexis.json` to drop database/migration recommendations we don't use (yo
 ```bash
 cat > .hexis.json <<'EOF'
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "profiles": ["general", "python", "fastapi"],
   "library": [
     "engineering-foundations/*",
@@ -128,14 +128,14 @@ EOF
 
 ## 4. Recompile the LLM instructions
 
-Re-run the extractor to refresh `AGENTS.md` (and verify our `project` override and `local/random-language` entry appear):
+Re-run `hexis_init.py --regenerate` to refresh `AGENTS.md`, `.claude/rules/hexis.md`, `.agents/rules/hexis.md`, and `.hexis/context/` without touching your `.hexis.json` or any handwritten notes outside the managed block:
 
 ```bash
-python3 "$HEXIS_DIR/implementations/python/hexis_extract.py" \
+python3 "$HEXIS_DIR/implementations/python/hexis_init.py" \
   --reference "$HEXIS_DIR/hexis.json" \
   --project . \
-  --no-user-config \
-  --output AGENTS.md
+  --regenerate \
+  --target all
 
 grep -E "local/random-language|python/http-client|Hello World i18n" AGENTS.md
 ```

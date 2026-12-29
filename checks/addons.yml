@@ -2,7 +2,7 @@ checks:
   - id: "mariadb/no-legacy-utf8-or-myisam"
     profiles: ["mariadb"]
     severity: "error"
-    hexis_rule: "mariadb.doc-schema-design-engines-character-sets"
+    hexis_rule: "mariadb.doc-engine-charset-sql-mode-defaults"
     kind: "regex"
     globs: ["*.sql", "*.py", "*.rs"]
     pattern: "(ENGINE\\s*=\\s*MyISAM|CHARSET\\s*=\\s*utf8\\b|utf8mb3)"
@@ -12,7 +12,7 @@ checks:
   - id: "kafka/no-acks-zero"
     profiles: ["kafka"]
     severity: "warning"
-    hexis_rule: "kafka.doc-producer-consumer-reliability"
+    hexis_rule: "kafka.doc-delivery-semantics-idempotency-offset-commits"
     kind: "regex"
     globs: ["*.py", "*.rs", "*.ts", "*.js", "*.yml", "*.yaml"]
     pattern: "acks[\"']?\\s*[:=]\\s*[\"']?0[\"']?"

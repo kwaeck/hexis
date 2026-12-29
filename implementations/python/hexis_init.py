@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Interactive and flag-driven Hexis project initializer & bundle generator (Schema 3)."""
+"""Safe, idempotent Hexis project initializer and regenerator (Schema 3)."""
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +20,13 @@ TARGETS = {
     "codex": Path("AGENTS.md"),
     "antigravity": Path(".agents/rules/hexis.md"),
 }
+
+MANAGED_START = "<!-- HEXIS:START (managed by Hexis — edit .hexis.json or .hexis/ instead) -->"
+MANAGED_END = "<!-- HEXIS:END -->"
+MANAGED_RE = re.compile(
+    r"<!-- HEXIS:START[^\n]*-->\n.*?\n<!-- HEXIS:END -->",
+    re.DOTALL,
+)
 
 
 def _library_groups(ref: dict[str, Any]) -> dict[str, list[str]]:
@@ -171,25 +180,86 @@ def _interactive_choose(ref: dict[str, Any], registry: dict[str, Any]) -> tuple[
     return selected, library_selectors, target
 
 
-def _write_targets(project_dir: Path, markdown: str, target: str) -> list[Path]:
-    if target == "none":
-        return []
-    keys = list(TARGETS.keys()) if target == "all" else [target]
-    written: list[Path] = []
-    for key in keys:
-        dest = project_dir / TARGETS[key]
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        content = markdown
+def _wrap_managed(body: str) -> str:
+    return f"{MANAGED_START}\n{body.rstrip()}\n{MANAGED_END}"
+
+
+def _plan_target_content(
+    dest: Path,
+    key: str,
+    markdown: str,
+    force: bool,
+) -> tuple[str, str]:
+    """Return (action, final_content) without mutating disk.
+
+    Preserves handwritten content outside the managed block unless --force is set.
+    """
+    managed = _wrap_managed(markdown)
+    if not dest.exists() or force:
+        action = "overwrite" if dest.exists() else "create"
         if key == "antigravity":
-            content = "---\ntrigger: always_on\n---\n\n" + markdown
-        dest.write_text(content, encoding="utf-8")
-        written.append(dest)
-    return written
+            return action, f"---\ntrigger: always_on\n---\n\n{managed}\n"
+        return action, f"{managed}\n"
+
+    existing = dest.read_text(encoding="utf-8")
+    if MANAGED_RE.search(existing):
+        updated = MANAGED_RE.sub(lambda _: managed, existing, count=1)
+        action = "unchanged" if updated == existing else "update-managed"
+        return action, updated
+
+    # Existing handwritten file without Hexis markers: preserve handwritten text and append managed block
+    sep = "\n\n" if existing.strip() else ""
+    base = existing.rstrip("\n")
+    return "append-managed", f"{base}{sep}{managed}\n"
+
+
+def _validate_with_candidate_config(
+    reference_path: Path,
+    project_dir: Path,
+    candidate_config: dict[str, Any] | None,
+    mode: str,
+    max_bytes: int | None,
+) -> tuple[dict[str, Any], str, dict[str, str]]:
+    """Validate config, extract doc, and render output completely in memory before any writes."""
+    if candidate_config is not None:
+        with tempfile.TemporaryDirectory() as td:
+            staging = Path(td)
+            (staging / ".hexis.json").write_text(
+                json.dumps(candidate_config, indent=2) + "\n", encoding="utf-8"
+            )
+            # Symlink-free read of existing .hexis/ overlays if present
+            existing_ext = project_dir / ".hexis"
+            if existing_ext.is_dir():
+                for sub in ("library", "development-guidance.d", "artifacts.d"):
+                    src_sub = existing_ext / sub
+                    if src_sub.is_dir():
+                        for f in src_sub.rglob("*"):
+                            if f.is_file() and not f.is_symlink():
+                                rel = f.relative_to(existing_ext)
+                                dst = staging / ".hexis" / rel
+                                dst.parent.mkdir(parents=True, exist_ok=True)
+                                dst.write_bytes(f.read_bytes())
+            doc = hx.extract(reference_path, staging, user_config_path=None)
+    else:
+        doc = hx.extract(reference_path, project_dir, user_config_path=None)
+
+    if mode == "compact":
+        budget = max_bytes if max_bytes is not None else hx.DEFAULT_COMPACT_BUDGET
+        markdown = hx.render_compact_markdown(doc, max_bytes=budget)
+        ctx_files = hx.build_context_files(doc)
+    else:
+        markdown = hx.render_markdown(doc)
+        if max_bytes is not None and len(markdown.encode("utf-8")) > max_bytes:
+            raise hx.HexisError(
+                f"Full output ({len(markdown.encode('utf-8'))} UTF-8 bytes) exceeds --max-bytes ({max_bytes})"
+            )
+        ctx_files = {}
+    return doc, markdown, ctx_files
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Interactive or flag-driven Hexis project initializer and LLM bundle generator."
+        description="Safe, idempotent Hexis project initializer and instruction regenerator."
     )
     parser.add_argument(
         "--reference",
@@ -201,9 +271,14 @@ def main(argv: list[str] | None = None) -> int:
         "--project",
         type=Path,
         default=Path("."),
-        help="Target project directory to initialize",
+        help="Target project directory",
     )
     parser.add_argument("--list", action="store_true", help="List available presets, bundles, and library groups")
+    parser.add_argument(
+        "--regenerate",
+        action="store_true",
+        help="Recompile agent instructions and .hexis/context/ from existing .hexis.json without resetting it",
+    )
     parser.add_argument("--preset", type=str, default=None, help="Preset ID from manifest.yml")
     parser.add_argument("--profiles", type=str, default=None, help="Comma-separated profile/bundle IDs")
     parser.add_argument(
@@ -218,10 +293,32 @@ def main(argv: list[str] | None = None) -> int:
         help="Do not auto-populate library selectors for selected bundles (pure best practices)",
     )
     parser.add_argument(
+        "--mode",
+        choices=("compact", "full"),
+        default="compact",
+        help="Extraction mode for generated agent files (default: compact)",
+    )
+    parser.add_argument(
+        "--max-bytes",
+        type=int,
+        default=None,
+        help=f"Maximum UTF-8 byte budget (default: {hx.DEFAULT_COMPACT_BUDGET} in compact mode)",
+    )
+    parser.add_argument(
         "--target",
         choices=("claude", "codex", "antigravity", "all", "none"),
         default=None,
         help="Agent instruction file(s) to generate",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Allow overwriting existing .hexis.json and replacing existing agent files wholesale",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate configuration and print planned changes without modifying any files",
     )
     args = parser.parse_args(argv)
 
@@ -236,66 +333,109 @@ def main(argv: list[str] | None = None) -> int:
         _print_catalog(ref, registry)
         return 0
 
+    project_dir = args.project
+    config_path = project_dir / ".hexis.json"
+
     try:
-        if args.preset or args.profiles:
-            profiles: list[str] = []
-            if args.preset:
-                presets = {p["id"]: p for p in registry["manifest"].get("presets", [])}
-                if args.preset not in presets:
-                    raise hx.HexisError(f"Unknown preset {args.preset!r}. Use --list to see presets.")
-                profiles = ["general"] + [
-                    b for b in presets[args.preset]["bundles"] if b != "engineering-foundations"
-                ]
-            if args.profiles:
-                for p in (x.strip() for x in args.profiles.split(",") if x.strip()):
-                    if p not in profiles:
-                        profiles.append(p)
-            resolved = hx._resolve_bundles(registry, profiles)
-            if args.library is not None:
-                library = [x.strip() for x in args.library.split(",") if x.strip()]
-            elif args.no_default_library:
-                library = []
-            else:
-                library = _default_library_selectors(ref, resolved)
+        if args.regenerate:
+            if not config_path.exists():
+                raise hx.HexisError(f"Cannot --regenerate: {config_path} does not exist")
+            candidate_config: dict[str, Any] | None = None
             target = args.target or "all"
         else:
-            profiles, library, target = _interactive_choose(ref, registry)
+            if config_path.exists() and not args.force:
+                raise hx.HexisError(
+                    f"{config_path} already exists. Use --regenerate to recompile from it, "
+                    f"or --force to overwrite it."
+                )
+            if args.preset or args.profiles:
+                profiles: list[str] = []
+                if args.preset:
+                    presets = {p["id"]: p for p in registry["manifest"].get("presets", [])}
+                    if args.preset not in presets:
+                        raise hx.HexisError(f"Unknown preset {args.preset!r}. Use --list to see presets.")
+                    profiles = ["general"] + [
+                        b for b in presets[args.preset]["bundles"] if b != "engineering-foundations"
+                    ]
+                if args.profiles:
+                    for p in (x.strip() for x in args.profiles.split(",") if x.strip()):
+                        if p not in profiles:
+                            profiles.append(p)
+                resolved = hx._resolve_bundles(registry, profiles)
+                if args.library is not None:
+                    library = [x.strip() for x in args.library.split(",") if x.strip()]
+                elif args.no_default_library:
+                    library = []
+                else:
+                    library = _default_library_selectors(ref, resolved)
+                target = args.target or "all"
+            else:
+                profiles, library, target = _interactive_choose(ref, registry)
+
+            candidate_config = {"version": ref["version"], "profiles": profiles}
+            if library:
+                candidate_config["library"] = library
+
+        # Validate everything in memory BEFORE touching any file on disk
+        doc, markdown, ctx_files = _validate_with_candidate_config(
+            args.reference,
+            project_dir,
+            candidate_config,
+            args.mode,
+            args.max_bytes,
+        )
     except hx.HexisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    project_dir = args.project
-    project_dir.mkdir(parents=True, exist_ok=True)
+    # Plan all target writes
+    target_keys = [] if target == "none" else (list(TARGETS.keys()) if target == "all" else [target])
+    planned_targets: list[tuple[Path, str, str]] = []
+    for key in target_keys:
+        dest = project_dir / TARGETS[key]
+        action, content = _plan_target_content(dest, key, markdown, force=args.force)
+        planned_targets.append((dest, action, content))
 
+    if args.dry_run:
+        print(f"[dry-run] Hexis {ref['version']} ({args.mode} mode, {len(markdown.encode('utf-8'))} UTF-8 bytes)")
+        if candidate_config is not None:
+            cfg_action = "overwrite" if config_path.exists() else "create"
+            print(f"  [{cfg_action}] {config_path}")
+        else:
+            print(f"  [keep]      {config_path}")
+        if ctx_files:
+            print(f"  [write]     {project_dir / '.hexis/context'} ({len(ctx_files)} supplementary files)")
+        for dest, action, _ in planned_targets:
+            print(f"  [{action:14s}] {dest}")
+        return 0
+
+    # Perform writes only after full validation succeeded
+    project_dir.mkdir(parents=True, exist_ok=True)
     ext_root = project_dir / ".hexis"
     for sub in ("library/local", "development-guidance.d", "artifacts.d"):
         (ext_root / sub).mkdir(parents=True, exist_ok=True)
 
-    config: dict[str, Any] = {
-        "version": ref["version"],
-        "profiles": profiles,
-    }
-    if library:
-        config["library"] = library
+    if candidate_config is not None:
+        config_path.write_text(json.dumps(candidate_config, indent=2) + "\n", encoding="utf-8")
 
-    config_path = project_dir / ".hexis.json"
-    config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    if ctx_files:
+        ctx_dir = ext_root / "context"
+        hx.write_context_files(ctx_dir, ctx_files)
 
-    try:
-        doc = hx.extract(args.reference, project_dir, user_config_path=None)
-    except hx.HexisError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    for dest, action, content in planned_targets:
+        if action != "unchanged":
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(content, encoding="utf-8")
 
-    markdown = hx.render_markdown(doc)
-    written = _write_targets(project_dir, markdown, target)
-
-    print(f"Initialized Hexis {ref['version']} in {project_dir}")
+    verb = "Regenerated" if args.regenerate else "Initialized"
+    print(f"{verb} Hexis {ref['version']} in {project_dir} ({args.mode} mode, {len(markdown.encode('utf-8'))} bytes)")
     print(f"  Config:   {config_path}")
     print(f"  Profiles: {', '.join(doc['profiles'])}")
     print(f"  Library:  {len(doc['library'])} entries selected")
-    for path in written:
-        print(f"  Output:   {path}")
+    if ctx_files:
+        print(f"  Context:  {ext_root / 'context'} ({len(ctx_files)} on-demand files)")
+    for dest, action, _ in planned_targets:
+        print(f"  Output:   {dest} ({action})")
     return 0
 
 

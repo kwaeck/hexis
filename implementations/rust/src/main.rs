@@ -1,4 +1,4 @@
-//! Standalone Hexis LLM instruction extractor (Schema 3).
+//! Standalone Hexis LLM instruction extractor (Schema 3, full & compact modes).
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const MAX_BYTES: u64 = 512 * 1024;
+const DEFAULT_COMPACT_BUDGET: usize = 24 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +19,9 @@ struct Reference {
     files: BTreeMap<String, String>,
     #[serde(default)]
     library: BTreeMap<String, RawLibraryEntry>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    checks: Vec<serde_json::Value>,
     version: String,
     profiles: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -133,6 +137,19 @@ struct ExtractedDoc {
     local_guidance: Vec<DropInFile>,
     library: Vec<LibraryEntry>,
     local_artifacts: Vec<DropInFile>,
+}
+
+#[derive(Serialize)]
+struct CompactJsonDoc<'a> {
+    version: &'a str,
+    profiles: &'a [String],
+    rules: &'a [OrderedRule],
+    local_guidance: &'a [DropInFile],
+    library: &'a [LibraryEntry],
+    local_artifacts: &'a [DropInFile],
+    mode: &'static str,
+    rendered_bytes: usize,
+    context_files: Vec<String>,
 }
 
 fn valid_ident(s: &str) -> bool {
@@ -573,7 +590,6 @@ fn extract(
     let user_ext_dir = user_config_path.and_then(|p| p.parent().map(Path::to_path_buf));
     let project_ext_dir = project_dir.join(".hexis");
 
-    // 1. Unified software library (reference -> user overlay -> project overlay)
     let mut pool: BTreeMap<String, LibraryEntry> = r
         .library
         .into_iter()
@@ -590,7 +606,6 @@ fn extract(
         .unwrap_or_default();
     let library = select_library(&pool, &library_selectors)?;
 
-    // 2. Local development-guidance.d/*.md
     let mut guidance_dirs = Vec::new();
     if let Some(u) = &user_ext_dir {
         guidance_dirs.push(u.join("development-guidance.d"));
@@ -604,7 +619,6 @@ fn extract(
         });
     }
 
-    // 3. Local artifacts.d/*
     let mut artifact_dirs = Vec::new();
     if let Some(u) = &user_ext_dir {
         artifact_dirs.push(u.join("artifacts.d"));
@@ -668,6 +682,15 @@ fn render_markdown(doc: &ExtractedDoc) -> String {
             for rule_text in &entry.rules {
                 out.push_str(&format!("  - {rule_text}\n"));
             }
+            if !entry.reference_example.is_empty() {
+                out.push_str(&format!("  - *Example*: {}\n", entry.reference_example));
+            }
+            if !entry.verification.is_empty() {
+                out.push_str(&format!("  - *Verification*: {}\n", entry.verification));
+            }
+            if !entry.exceptions.is_empty() {
+                out.push_str(&format!("  - *Exceptions*: {}\n", entry.exceptions));
+            }
         }
     }
 
@@ -684,6 +707,323 @@ fn render_markdown(doc: &ExtractedDoc) -> String {
     out
 }
 
+fn strip_mandatory_prefix(line: &str) -> String {
+    let s = line.trim();
+    for prefix in ["* **`[Mandatory]`**", "- **`[Mandatory]`**", "**`[Mandatory]`**"] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            return rest.trim_start_matches([':', ' ']).trim().to_string();
+        }
+    }
+    s.trim_start_matches(['*', '-', ' ']).trim().to_string()
+}
+
+fn build_context_files(doc: &ExtractedDoc) -> BTreeMap<String, String> {
+    let mut ctx = BTreeMap::new();
+
+    let mut by_profile: BTreeMap<&str, Vec<&OrderedRule>> = BTreeMap::new();
+    for rule in &doc.rules {
+        if rule.short_key.starts_with("doc-") {
+            let prof = rule.key.split_once('.').map(|(p, _)| p).unwrap_or("");
+            by_profile.entry(prof).or_default().push(rule);
+        }
+    }
+
+    for prof in &doc.profiles {
+        if let Some(secs) = by_profile.get(prof.as_str()) {
+            let mut body = format!("<!-- Hexis {} supplementary guidance: {} -->\n", doc.version, prof);
+            for r in secs {
+                body.push_str(&format!("\n<!-- {} ({}) -->\n{}\n", r.key, r.source, r.text));
+            }
+            ctx.insert(format!("bundles/{prof}.md"), body);
+        }
+    }
+
+    let mut by_group: BTreeMap<&str, Vec<&LibraryEntry>> = BTreeMap::new();
+    for entry in &doc.library {
+        let group = entry.id.split_once('/').map(|(g, _)| g).unwrap_or("");
+        by_group.entry(group).or_default().push(entry);
+    }
+
+    for (group, entries) in by_group {
+        let mut body = format!("# Hexis Software Library — {group}\n\n");
+        for e in entries {
+            body.push_str(&format!("## {} ({}) — {}\n\n", e.id, e.source, e.capability));
+            body.push_str(&format!("- **Status**: {}\n", e.status));
+            body.push_str(&format!("- **Approved**: {}\n", e.approved_package_or_implementation));
+            if !e.reference_example.is_empty() {
+                body.push_str(&format!("- **Example**: {}\n", e.reference_example));
+            }
+            if !e.rules.is_empty() {
+                body.push_str("- **Rules**:\n");
+                for r in &e.rules {
+                    body.push_str(&format!("  - {r}\n"));
+                }
+            }
+            if !e.verification.is_empty() {
+                body.push_str(&format!("- **Verification**: {}\n", e.verification));
+            }
+            if !e.exceptions.is_empty() {
+                body.push_str(&format!("- **Exceptions**: {}\n", e.exceptions));
+            }
+            body.push('\n');
+        }
+        ctx.insert(format!("library/{group}.md"), body);
+    }
+
+    for item in &doc.local_artifacts {
+        ctx.insert(format!("artifacts/{}", item.name), format!("{}\n", item.text));
+    }
+
+    ctx
+}
+
+fn write_context_files(context_dir: &Path, ctx_files: &BTreeMap<String, String>) -> Result<(), String> {
+    for (rel, content) in ctx_files {
+        let dest = context_dir.join(rel);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        fs::write(&dest, content).map_err(|e| format!("{}: {e}", dest.display()))?;
+    }
+    Ok(())
+}
+
+fn render_compact_markdown(
+    doc: &ExtractedDoc,
+    max_bytes: usize,
+    context_rel_prefix: &str,
+) -> Result<String, String> {
+    let header = format!(
+        "## Hexis {} (compact) · {}\n\n",
+        doc.version,
+        doc.profiles.join(", ")
+    );
+
+    // 1. Project overrides & local guidance
+    let mut sec1_body = String::new();
+    for rule in &doc.rules {
+        if rule.source == "user" || rule.source == "project" {
+            sec1_body.push_str(&format!(
+                "- **{}** ({}) — {}\n",
+                rule.key, rule.source, rule.text
+            ));
+        }
+    }
+    for item in &doc.local_guidance {
+        sec1_body.push_str(&format!(
+            "\n<!-- local:development-guidance.d/{} -->\n{}\n",
+            item.name, item.text
+        ));
+    }
+    let sec1 = if sec1_body.is_empty() {
+        String::new()
+    } else {
+        format!("### 1. Project overrides & local guidance\n\n{sec1_body}\n")
+    };
+
+    // 2. Mandatory engineering constraints
+    let mut sec2_body = String::new();
+    for rule in &doc.rules {
+        if rule.source == "user" || rule.source == "project" {
+            continue;
+        }
+        if !rule.short_key.starts_with("doc-") {
+            sec2_body.push_str(&format!("- **{}** — {}\n", rule.key, rule.text));
+        } else {
+            let prof = rule.key.split_once('.').map(|(p, _)| p).unwrap_or("");
+            for line in rule.text.lines() {
+                if line.contains("`[Mandatory]`")
+                    && !line.trim().starts_with("* **`[Mandatory]`**: Non-negotiable")
+                {
+                    sec2_body.push_str(&format!("- ({prof}) {}\n", strip_mandatory_prefix(line)));
+                }
+            }
+        }
+    }
+    let sec2 = if sec2_body.is_empty() {
+        String::new()
+    } else {
+        format!("### 2. Mandatory engineering constraints\n\n{sec2_body}\n")
+    };
+
+    // 3. Mandatory & project-overridden software capabilities
+    let mandatory_libs: Vec<&LibraryEntry> = doc
+        .library
+        .iter()
+        .filter(|e| e.status.eq_ignore_ascii_case("mandatory") || e.source == "project")
+        .collect();
+    let recommended_libs: Vec<&LibraryEntry> = doc
+        .library
+        .iter()
+        .filter(|e| !(e.status.eq_ignore_ascii_case("mandatory") || e.source == "project"))
+        .collect();
+
+    let mut sec3_body = String::new();
+    for e in &mandatory_libs {
+        sec3_body.push_str(&format!(
+            "- **{}** ({}) · {} — {}\n",
+            e.id, e.source, e.capability, e.approved_package_or_implementation
+        ));
+        for r in &e.rules {
+            sec3_body.push_str(&format!("  - {r}\n"));
+        }
+        if !e.exceptions.trim().is_empty() && !e.exceptions.trim().eq_ignore_ascii_case("none") {
+            sec3_body.push_str(&format!("  - *Exceptions*: {}\n", e.exceptions));
+        }
+    }
+    let sec3 = if sec3_body.is_empty() {
+        String::new()
+    } else {
+        format!("### 3. Mandatory software capabilities\n\n{sec3_body}\n")
+    };
+
+    // 4. Verification requirements
+    let mut verif_seen = BTreeSet::new();
+    let mut sec4_body = String::new();
+    for e in &mandatory_libs {
+        let v = e.verification.trim();
+        if !v.is_empty() && verif_seen.insert(v.to_string()) {
+            sec4_body.push_str(&format!("- ({}) {v}\n", e.id));
+        }
+    }
+    for item in &doc.local_artifacts {
+        sec4_body.push_str(&format!(
+            "- Local artifact `{}`: consult `{context_rel_prefix}/artifacts/{}`\n",
+            item.name, item.name
+        ));
+    }
+    let sec4 = if sec4_body.is_empty() {
+        String::new()
+    } else {
+        format!("### 4. Verification requirements\n\n{sec4_body}\n")
+    };
+
+    // 6. On-demand guidance index
+    let ctx_files = build_context_files(doc);
+    let mut sec6_body =
+        String::from("Consult these local files on demand before working in the corresponding area:\n\n");
+    for rel in ctx_files.keys() {
+        if let Some(rest) = rel.strip_prefix("bundles/") {
+            let bundle = rest.strip_suffix(".md").unwrap_or(rest);
+            sec6_body.push_str(&format!(
+                "- **{bundle} guidance** (architecture, rationale, non-mandatory practices): `{context_rel_prefix}/{rel}`\n"
+            ));
+        } else if let Some(rest) = rel.strip_prefix("library/") {
+            let group = rest.strip_suffix(".md").unwrap_or(rest);
+            let prefix = format!("{group}/");
+            let count = doc.library.iter().filter(|e| e.id.starts_with(&prefix)).count();
+            sec6_body.push_str(&format!(
+                "- **{group} library** ({count} capabilities with examples, rules & verification): `{context_rel_prefix}/{rel}`\n"
+            ));
+        } else if let Some(name) = rel.strip_prefix("artifacts/") {
+            sec6_body.push_str(&format!(
+                "- **local artifact `{name}`**: `{context_rel_prefix}/{rel}`\n"
+            ));
+        }
+    }
+    let sec6 = format!("### 6. On-demand guidance index\n\n{sec6_body}");
+
+    let mandatory_total = header.len() + sec1.len() + sec2.len() + sec3.len() + sec4.len() + sec6.len();
+    if mandatory_total > max_bytes {
+        return Err(format!(
+            "Compact budget exceeded: mandatory content requires {mandatory_total} UTF-8 bytes (budget: {max_bytes} bytes).\n\
+              Header:                         {} bytes\n\
+              1. Project overrides & local:   {} bytes\n\
+              2. Mandatory constraints:       {} bytes\n\
+              3. Mandatory capabilities:      {} bytes\n\
+              4. Verification requirements:   {} bytes\n\
+              6. On-demand guidance index:    {} bytes\n\
+            Increase --max-bytes or narrow active profiles/local overrides.",
+            header.len(),
+            sec1.len(),
+            sec2.len(),
+            sec3.len(),
+            sec4.len(),
+            sec6.len()
+        ));
+    }
+
+    // 5. Recommended software capabilities (fit cleanly within remaining budget)
+    let mut sec5 = String::new();
+    if !recommended_libs.is_empty() {
+        let sec5_header = "### 5. Recommended software capabilities\n\n";
+        let mut sec5_lines = String::new();
+        let mut omitted = 0usize;
+        let mut remaining = max_bytes.saturating_sub(mandatory_total + sec5_header.len() + 1);
+        let footer_reserve = 96usize;
+        for e in recommended_libs {
+            let group = e.id.split_once('/').map(|(g, _)| g).unwrap_or("");
+            let line = format!(
+                "- **{}** · {} ({}) — {} (see `{context_rel_prefix}/library/{group}.md`)\n",
+                e.id, e.capability, e.status, e.approved_package_or_implementation
+            );
+            if remaining >= footer_reserve && line.len() <= remaining - footer_reserve {
+                remaining -= line.len();
+                sec5_lines.push_str(&line);
+            } else {
+                omitted += 1;
+            }
+        }
+        if omitted > 0 {
+            sec5_lines.push_str(&format!(
+                "- *({omitted} additional recommendations available in `{context_rel_prefix}/library/`)*\n"
+            ));
+        }
+        if !sec5_lines.is_empty() {
+            sec5 = format!("{sec5_header}{sec5_lines}\n");
+        }
+    }
+
+    let result = format!("{header}{sec1}{sec2}{sec3}{sec4}{sec5}{sec6}");
+    if result.len() > max_bytes {
+        return Err(format!(
+            "Rendered compact output ({} bytes) exceeds budget ({max_bytes} bytes)",
+            result.len()
+        ));
+    }
+    Ok(result)
+}
+
+fn format_stats(doc: &ExtractedDoc, rendered: &str, mode: &str) -> String {
+    let mut by_profile: BTreeMap<&str, usize> = BTreeMap::new();
+    for r in &doc.rules {
+        let prof = r.key.split_once('.').map(|(p, _)| p).unwrap_or("");
+        *by_profile.entry(prof).or_default() += r.text.len();
+    }
+    let mut by_group: BTreeMap<&str, usize> = BTreeMap::new();
+    for e in &doc.library {
+        let group = e.id.split_once('/').map(|(g, _)| g).unwrap_or("");
+        let sz = e.capability.len()
+            + e.approved_package_or_implementation.len()
+            + e.rules.iter().map(String::len).sum::<usize>()
+            + e.reference_example.len()
+            + e.verification.len()
+            + e.exceptions.len();
+        *by_group.entry(group).or_default() += sz;
+    }
+    let local_g: usize = doc.local_guidance.iter().map(|i| i.text.len()).sum();
+    let local_a: usize = doc.local_artifacts.iter().map(|i| i.text.len()).sum();
+
+    let mut out = format!(
+        "Hexis stats ({mode} mode): {} UTF-8 bytes total\n  Profiles (source text):\n",
+        rendered.len()
+    );
+    for prof in &doc.profiles {
+        if let Some(sz) = by_profile.get(prof.as_str()) {
+            out.push_str(&format!("    - {prof:26} {sz:7} bytes\n"));
+        }
+    }
+    if !by_group.is_empty() {
+        out.push_str("  Library groups (source text):\n");
+        for (g, sz) in by_group {
+            out.push_str(&format!("    - {g:26} {sz:7} bytes\n"));
+        }
+    }
+    out.push_str(&format!("  Local guidance drop-ins:     {local_g:7} bytes\n"));
+    out.push_str(&format!("  Local artifacts drop-ins:    {local_a:7} bytes\n"));
+    out
+}
+
 fn default_user_config() -> Option<PathBuf> {
     let base = env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -694,7 +1034,7 @@ fn default_user_config() -> Option<PathBuf> {
 
 fn print_usage() {
     eprintln!(
-        "Usage: hexis-extract [--reference <path>] [--project <dir>] [--user-config <path>] [--no-user-config] [--format markdown|json] [--output <path>]"
+        "Usage: hexis-extract [--reference <path>] [--project <dir>] [--user-config <path>] [--no-user-config] [--mode full|compact] [--max-bytes <n>] [--context-dir <dir>] [--stats] [--format markdown|json] [--output <path>]"
     );
 }
 
@@ -703,6 +1043,10 @@ fn run() -> Result<(), String> {
     let mut project = PathBuf::from(".");
     let mut user_config: Option<PathBuf> = None;
     let mut no_user_config = false;
+    let mut mode = "full".to_string();
+    let mut max_bytes: Option<usize> = None;
+    let mut context_dir: Option<PathBuf> = None;
+    let mut stats = false;
     let mut format = "markdown".to_string();
     let mut output: Option<PathBuf> = None;
 
@@ -721,6 +1065,22 @@ fn run() -> Result<(), String> {
                 ));
             }
             "--no-user-config" => no_user_config = true,
+            "--mode" => {
+                mode = args.next().ok_or("Missing value for --mode")?;
+                if mode != "full" && mode != "compact" {
+                    return Err(format!("Unsupported mode: {mode}"));
+                }
+            }
+            "--max-bytes" => {
+                let raw = args.next().ok_or("Missing value for --max-bytes")?;
+                max_bytes = Some(raw.parse::<usize>().map_err(|_| format!("Invalid --max-bytes: {raw}"))?);
+            }
+            "--context-dir" => {
+                context_dir = Some(PathBuf::from(
+                    args.next().ok_or("Missing value for --context-dir")?,
+                ));
+            }
+            "--stats" => stats = true,
             "--format" => {
                 format = args.next().ok_or("Missing value for --format")?;
                 if format != "markdown" && format != "json" {
@@ -745,14 +1105,57 @@ fn run() -> Result<(), String> {
     };
 
     let doc = extract(&reference, &project, resolved_user.as_deref())?;
-    let rendered = if format == "json" {
-        format!(
-            "{}\n",
-            serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
-        )
+    let markdown = if mode == "compact" {
+        let budget = max_bytes.unwrap_or(DEFAULT_COMPACT_BUDGET);
+        let md = render_compact_markdown(&doc, budget, ".hexis/context")?;
+        if let Some(dir) = &context_dir {
+            write_context_files(dir, &build_context_files(&doc))?;
+        }
+        md
     } else {
-        render_markdown(&doc)
+        let md = render_markdown(&doc);
+        if let Some(limit) = max_bytes {
+            if md.len() > limit {
+                return Err(format!(
+                    "Full output ({} UTF-8 bytes) exceeds --max-bytes ({limit})",
+                    md.len()
+                ));
+            }
+        }
+        md
     };
+
+    let rendered = if format == "json" {
+        if mode == "compact" {
+            let ctx_keys: Vec<String> = build_context_files(&doc).into_keys().collect();
+            let compact_doc = CompactJsonDoc {
+                version: &doc.version,
+                profiles: &doc.profiles,
+                rules: &doc.rules,
+                local_guidance: &doc.local_guidance,
+                library: &doc.library,
+                local_artifacts: &doc.local_artifacts,
+                mode: "compact",
+                rendered_bytes: markdown.len(),
+                context_files: ctx_keys,
+            };
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&compact_doc).map_err(|e| e.to_string())?
+            )
+        } else {
+            format!(
+                "{}\n",
+                serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+            )
+        }
+    } else {
+        markdown.clone()
+    };
+
+    if stats {
+        eprint!("{}", format_stats(&doc, &markdown, &mode));
+    }
 
     if let Some(path) = output {
         fs::write(&path, rendered).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -769,5 +1172,41 @@ fn main() -> ExitCode {
             eprintln!("error: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf()
+    }
+
+    #[test]
+    fn examples_project_extracts_full_and_compact() {
+        let root = repo_root();
+        let doc = extract(&root.join("hexis.json"), &root.join("examples/project"), None)
+            .expect("extract examples/project");
+        let full = render_markdown(&doc);
+        assert!(full.contains("local/feature-flags"));
+        let compact = render_compact_markdown(&doc, DEFAULT_COMPACT_BUDGET, ".hexis/context")
+            .expect("compact fits 24 KiB");
+        assert!(compact.len() <= DEFAULT_COMPACT_BUDGET);
+        assert!(compact.contains("local/feature-flags"));
+        assert!(compact.contains("### 6. On-demand guidance index"));
+    }
+
+    #[test]
+    fn compact_fails_explicitly_on_tiny_budget() {
+        let root = repo_root();
+        let doc = extract(&root.join("hexis.json"), &root.join("examples/project"), None).unwrap();
+        let err = render_compact_markdown(&doc, 256, ".hexis/context").unwrap_err();
+        assert!(err.contains("Compact budget exceeded"));
     }
 }

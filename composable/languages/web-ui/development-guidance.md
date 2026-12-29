@@ -7,18 +7,18 @@ Engineering and UI guidelines for standalone Node.js web UI applications (local 
 ## 1. Runtime, Package Manager & Project Structure
 
 * **`[Mandatory]`** Detect and respect the project's lockfile (`pnpm-lock.yaml`, `package-lock.json`, `bun.lockb`, `yarn.lock`). Never mix package managers in the same repository, and pin the expected Node.js LTS version (`engines.node` in `package.json`).
-* **`[Recommended]`** Use **TypeScript in strict mode** (`"strict": true`, `"noUncheckedIndexedAccess": true`) with ESM (`"type": "module"`). Avoid `any`; narrow untrusted payloads at HTTP/DOM boundaries with `zod`.
+* **`[Recommended]`** Use **TypeScript in strict mode** (`"strict": true`, `"noUncheckedIndexedAccess": true`) with ESM (`"type": "module"`). Avoid `any`; narrow untrusted payloads at HTTP/DOM boundaries with explicit schema validation.
 * **`[Recommended]`** Keep server, shared types/schemas, and browser UI cleanly separated so the application runs as a single self-contained Node process:
   ```text
   src/
-  ├── server/          # Node HTTP server (Hono / Fastify / Express / node:http), API routes, static serving
-  ├── shared/          # Shared TypeScript types & Zod schemas used by both server and UI
+  ├── server/          # Node HTTP server, API routes, static serving
+  ├── shared/          # Shared TypeScript types & runtime schemas used by both server and UI
   └── ui/              # Standalone browser UI (semantic HTML, CSS tokens, modular TS views/components)
       ├── styles/      # tokens.css, layout.css, components.css
       ├── components/  # Reusable UI primitives (dialogs, toasts, tables, empty/error states)
       └── main.ts      # Entry point & event wiring
   ```
-* **`[Context-dependent]`** Use **Vite** when the UI benefits from TypeScript bundling, CSS imports, and fast HMR; for ultra-minimal zero-build tools, Node 22+ native TypeScript stripping (`node --experimental-strip-types` or `tsx`) + server-rendered HTML templates + static CSS/JS is a clean alternative.
+* **`[Context-dependent]`** Use the project's approved frontend bundler when the UI benefits from TypeScript bundling, CSS imports, and fast HMR; for ultra-minimal zero-build tools, Node 22+ native TypeScript stripping + server-rendered HTML templates + static CSS/JS is a clean alternative.
 
 ---
 
@@ -27,8 +27,8 @@ Engineering and UI guidelines for standalone Node.js web UI applications (local 
 This section applies only when the application owns a Node.js HTTP server. A browser client served by another runtime inherits that project’s service contract. Build tools alone never require a Node server.
 
 * **`[Mandatory]`** Handle `SIGINT` and `SIGTERM` gracefully (close the HTTP server, flush open resources, terminate child processes) and bind to `127.0.0.1` by default for local-only standalone tools unless the user explicitly configures a public bind address.
-* **`[Mandatory]`** Validate all incoming request params, query strings, and JSON bodies with a schema (`zod`) before touching disk, databases, or subprocesses. Enforce sensible JSON body size limits.
-* **`[Recommended]`** Use a single lightweight HTTP router (**Hono** or **Fastify**; `node:http` for tiny zero-dependency tools) to serve both the static UI bundle and local JSON/HTML endpoints from the same origin, avoiding unnecessary CORS complexity.
+* **`[Mandatory]`** Validate all incoming request params, query strings, and JSON bodies with an explicit runtime schema before touching disk, databases, or subprocesses. Enforce sensible JSON body size limits.
+* **`[Recommended]`** Use a single lightweight HTTP router (from the approved software library or `node:http` for tiny zero-dependency tools) to serve both the static UI bundle and local JSON/HTML endpoints from the same origin, avoiding unnecessary CORS complexity.
 * **`[Recommended]`** Keep all filesystem/subprocess/domain logic in testable TypeScript modules independent of HTTP request/response objects.
 
 ---
@@ -91,10 +91,10 @@ This section applies only when the application owns a Node.js HTTP server. A bro
 
 ## 8. Linting, Testing & Rendered Visual Verification
 
-* **`[Mandatory]`** Run TypeScript type checking (`tsc --noEmit`), linting/formatting (**Biome** or **ESLint + Prettier**), and automated tests before considering work complete.
-* **`[Mandatory]`** Do **not** judge UI correctness from HTML/CSS/TS source code alone. Launch the project using its documented entry point and visually verify the rendered interface in a real browser (manually and/or via Playwright) across:
+* **`[Mandatory]`** Run TypeScript type checking (`tsc --noEmit`), the project's configured linter/formatter, and automated tests before considering work complete.
+* **`[Mandatory]`** Do **not** judge UI correctness from HTML/CSS/TS source code alone. Launch the project using its documented entry point and visually verify the rendered interface in a real browser (manually and/or via browser automation) across:
   * Desktop and narrow/mobile viewports (no clipping or unintended horizontal overflow).
   * Light and dark themes.
   * Keyboard-only navigation and focus visibility.
   * Loading, Empty, Error, and Success states.
-* **`[Recommended]`** Use **Vitest** (or `node:test`) for server/shared/DOM unit tests and **Playwright** for end-to-end UI workflows using accessible locators (`getByRole`, `getByLabel`, `data-testid`).
+* **`[Recommended]`** Use the project's approved unit test runner for server/shared/DOM tests and browser E2E testing with accessible locators (`getByRole`, `getByLabel`, `data-testid`).

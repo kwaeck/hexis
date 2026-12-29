@@ -2,7 +2,7 @@
 
 `hexis_scan.py` is a zero-dependency developer CLI that reads your project's `.hexis.json` and `.hexis/` overlays to do two things:
 
-1. **`scan`** — run stack-scoped static security & hygiene checks (from `checks/*.yml` + `.hexis/checks.d/*.yml`), cite the exact Hexis rule violated, and optionally invoke installed ecosystem auditors (`cargo-audit`, `ruff --select S`, `pip-audit`, `npm audit`).
+1. **`scan`** — run stack-scoped static security & hygiene checks packaged inside `hexis.json` (plus optional `--checks-dir` and `.hexis/checks.d/*.yml` overrides), cite the exact Hexis rule violated, report active checks and inspected file counts, and optionally invoke installed ecosystem auditors (`cargo-audit`, `ruff --select S`, `pip-audit`, `npm audit`). An unexpectedly empty check set fails with exit code `2` unless `--allow-empty-checks` is passed.
 2. **`sbom`** — generate a standard **CycloneDX 1.5 JSON SBOM** (`Cargo.lock`, `uv.lock`, `requirements*.txt`, `package-lock.json`) with Package URLs (`purl`) so *any* vulnerability scanner (OSV-Scanner, Trivy, Grype, Dependency-Track) works out of the box.
 
 ---
@@ -121,12 +121,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch Hexis reference & scanner
+      - name: Fetch pinned Hexis release & standalone scanner
+        env:
+          HEXIS_REF: "v0.3.1"
         run: |
           mkdir -p .hexis-ci
-          curl -fsSL https://raw.githubusercontent.com/<owner>/hexis/main/hexis.json -o .hexis-ci/hexis.json
-          curl -fsSL https://raw.githubusercontent.com/<owner>/hexis/main/implementations/python/hexis_extract.py -o .hexis-ci/hexis_extract.py
-          curl -fsSL https://raw.githubusercontent.com/<owner>/hexis/main/implementations/python/hexis_scan.py -o .hexis-ci/hexis_scan.py
+          curl -fsSL "https://raw.githubusercontent.com/<owner>/hexis/${HEXIS_REF}/hexis.json" -o .hexis-ci/hexis.json
+          curl -fsSL "https://raw.githubusercontent.com/<owner>/hexis/${HEXIS_REF}/implementations/python/hexis_extract.py" -o .hexis-ci/hexis_extract.py
+          curl -fsSL "https://raw.githubusercontent.com/<owner>/hexis/${HEXIS_REF}/implementations/python/hexis_scan.py" -o .hexis-ci/hexis_scan.py
 
       - name: Run Hexis static security scan (SARIF)
         run: |

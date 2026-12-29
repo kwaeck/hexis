@@ -1,4 +1,4 @@
-"""Build the data-only Hexis reference (Schema 3) from editable composable/ and library/ sources."""
+"""Build the data-only Hexis reference (Schema 3) from editable composable/, library/, and checks/ sources."""
 import json
 from pathlib import Path
 import re
@@ -9,6 +9,63 @@ sys.path.insert(0, str(root / "implementations" / "python"))
 from hexis_extract import parse_yaml  # noqa: E402
 
 IDENT_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
+SCOPED_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}/[a-zA-Z0-9_-]{1,80}$")
+VALID_SEVERITIES = {"error", "warning", "info"}
+VALID_CHECK_KINDS = {"regex", "file_forbid", "manifest_forbid"}
+
+
+def validate_checks(checks: list[dict], valid_rules: set[str], valid_libs: set[str], valid_profiles: set[str]) -> list[dict]:
+    seen_ids: set[str] = set()
+    validated: list[dict] = []
+    lib_groups = {lib_id.split("/", 1)[0] for lib_id in valid_libs}
+    for chk in checks:
+        cid = str(chk.get("id", "")).strip()
+        if not SCOPED_ID_RE.fullmatch(cid):
+            raise ValueError(f"Invalid check id: {cid!r}")
+        if cid in seen_ids:
+            raise ValueError(f"Duplicate check id: {cid!r}")
+        seen_ids.add(cid)
+
+        severity = str(chk.get("severity", "")).strip()
+        if severity not in VALID_SEVERITIES:
+            raise ValueError(f"Invalid severity {severity!r} in check {cid!r}")
+
+        kind = str(chk.get("kind", "")).strip()
+        if kind not in VALID_CHECK_KINDS:
+            raise ValueError(f"Invalid check kind {kind!r} in check {cid!r}")
+
+        profiles = chk.get("profiles") or []
+        if not isinstance(profiles, list) or not profiles:
+            raise ValueError(f"Check {cid!r} must declare at least one profile")
+        for p in profiles:
+            if p not in valid_profiles and p not in valid_libs and p not in lib_groups:
+                raise ValueError(f"Check {cid!r} references unknown profile/library {p!r}")
+
+        hexis_rule = str(chk.get("hexis_rule", "")).strip()
+        if not hexis_rule or (hexis_rule not in valid_rules and hexis_rule not in valid_libs):
+            raise ValueError(f"Check {cid!r} references unknown hexis_rule {hexis_rule!r}")
+
+        if kind == "regex":
+            pattern = str(chk.get("pattern", ""))
+            if not pattern:
+                raise ValueError(f"Regex check {cid!r} missing pattern")
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"Invalid regex in check {cid!r}: {exc}") from exc
+        elif kind == "file_forbid":
+            if not (chk.get("globs") or []):
+                raise ValueError(f"file_forbid check {cid!r} missing globs")
+        elif kind == "manifest_forbid":
+            if not (chk.get("packages") or []):
+                raise ValueError(f"manifest_forbid check {cid!r} missing packages")
+
+        if not str(chk.get("message", "")).strip():
+            raise ValueError(f"Check {cid!r} missing message")
+
+        validated.append(chk)
+    validated.sort(key=lambda c: c["id"])
+    return validated
 
 
 def build():
@@ -64,6 +121,23 @@ def build():
                 if key in rules:
                     raise ValueError((path, key))
             rules[key] = section.strip()
+
+    # Package and validate security checks from checks/
+    checks_base = root / "checks"
+    raw_checks = []
+    if checks_base.is_dir():
+        for path in sorted(checks_base.glob("*.yml")):
+            if path.is_symlink():
+                raise ValueError(path)
+            parsed = parse_yaml(path.read_text(encoding="utf-8"))
+            for chk in (parsed.get("checks") or []):
+                raw_checks.append(chk)
+
+    valid_rules = {f"{p}.{k}" for p, m in ref["profiles"].items() for k in m}
+    valid_libs = set(library.keys())
+    valid_profiles = set(ref["profiles"].keys())
+    ref["checks"] = validate_checks(raw_checks, valid_rules, valid_libs, valid_profiles)
+
     return (json.dumps(ref, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode()
 
 

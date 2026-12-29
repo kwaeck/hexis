@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 MAX_BYTES = 512 * 1024
+DEFAULT_COMPACT_BUDGET = 24 * 1024
 IDENT_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 LIB_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}/[a-zA-Z0-9_-]{1,80}$")
 LIB_SELECTOR_RE = re.compile(r"^!?[a-zA-Z0-9_-]{1,80}/(\*|[a-zA-Z0-9_-]{1,80})$")
@@ -19,11 +20,11 @@ ALLOWED_LAYER_KEYS = {"version", "profiles", "library", "rules"}
 
 
 class HexisError(Exception):
-    """Raised when Hexis configuration, registry, or overrides are invalid."""
+    """Raised when Hexis configuration, registry, budget, or overrides are invalid."""
 
 
 # ---------------------------------------------------------------------------
-# Minimal stdlib YAML parser for Hexis manifest, bundle, and library files
+# Minimal stdlib YAML parser for Hexis manifest, bundle, library, and check files
 # ---------------------------------------------------------------------------
 
 def _unquote(raw: str) -> Any:
@@ -90,7 +91,7 @@ def _split_kv(text: str) -> tuple[str, str]:
 
 
 def parse_yaml(text: str) -> Any:
-    """Parse the subset of YAML used by Hexis manifests, bundles, and library entries."""
+    """Parse the subset of YAML used by Hexis manifests, bundles, library entries, and checks."""
     lines: list[tuple[int, str]] = []
     for raw in text.splitlines():
         cleaned = _strip_comment(raw).rstrip()
@@ -421,7 +422,6 @@ def extract(
     user_ext_dir = user_config_path.parent if user_config_path else None
     project_ext_dir = project_dir / ".hexis"
 
-    # 1. Unified software library (upstream reference -> user overlay -> project overlay)
     pool: dict[str, dict[str, Any]] = {
         lib_id: _normalize_library_entry(lib_id, raw, "reference")
         for lib_id, raw in ref.get("library", {}).items()
@@ -435,7 +435,6 @@ def extract(
         library_selectors = user_layer.get("library") or []
     library_entries = _select_library(pool, list(library_selectors))
 
-    # 2. Local development-guidance.d/*.md
     guidance_dirs = []
     if user_ext_dir is not None:
         guidance_dirs.append(user_ext_dir / "development-guidance.d")
@@ -445,7 +444,6 @@ def extract(
         for name, p in _collect_dropins(guidance_dirs, (".md",))
     ]
 
-    # 3. Local artifacts.d/*
     artifact_dirs = []
     if user_ext_dir is not None:
         artifact_dirs.append(user_ext_dir / "artifacts.d")
@@ -465,7 +463,12 @@ def extract(
     }
 
 
+# ---------------------------------------------------------------------------
+# Rendering: full mode, compact mode (budget-enforced), context files, stats
+# ---------------------------------------------------------------------------
+
 def render_markdown(doc: dict[str, Any]) -> str:
+    """Render full comprehensive Markdown output."""
     out: list[str] = [f"## Hexis {doc['version']} · {', '.join(doc['profiles'])}\n\n"]
     for rule in doc["rules"]:
         if rule["short_key"].startswith("doc-"):
@@ -488,6 +491,12 @@ def render_markdown(doc: dict[str, Any]) -> str:
             )
             for rule_text in entry.get("rules", []) or []:
                 out.append(f"  - {rule_text}\n")
+            if entry.get("reference_example"):
+                out.append(f"  - *Example*: {entry['reference_example']}\n")
+            if entry.get("verification"):
+                out.append(f"  - *Verification*: {entry['verification']}\n")
+            if entry.get("exceptions"):
+                out.append(f"  - *Exceptions*: {entry['exceptions']}\n")
 
     if doc["local_artifacts"]:
         out.append("\n### Local artifacts\n")
@@ -495,6 +504,269 @@ def render_markdown(doc: dict[str, Any]) -> str:
             out.append(f"\n<!-- local:artifacts.d/{item['name']} -->\n{item['text']}\n")
 
     return "".join(out)
+
+
+def _strip_mandatory_prefix(line: str) -> str:
+    s = line.strip()
+    for prefix in ("* **`[Mandatory]`**", "- **`[Mandatory]`**", "**`[Mandatory]`**"):
+        if s.startswith(prefix):
+            return s[len(prefix) :].lstrip(": ").strip()
+    return s.lstrip("*- ").strip()
+
+
+def _utf8_len(text: str) -> int:
+    return len(text.encode("utf-8"))
+
+
+def build_context_files(doc: dict[str, Any]) -> dict[str, str]:
+    """Build deterministic on-demand supplementary Markdown files for .hexis/context/."""
+    ctx: dict[str, str] = {}
+
+    # Bundles: full doc-* sections grouped by profile
+    by_profile: dict[str, list[dict[str, str]]] = {}
+    for rule in doc["rules"]:
+        prof = rule["key"].split(".", 1)[0]
+        if rule["short_key"].startswith("doc-"):
+            by_profile.setdefault(prof, []).append(rule)
+
+    for prof in doc["profiles"]:
+        secs = by_profile.get(prof)
+        if not secs:
+            continue
+        parts = [f"<!-- Hexis {doc['version']} supplementary guidance: {prof} -->\n"]
+        for r in secs:
+            parts.append(f"\n<!-- {r['key']} ({r['source']}) -->\n{r['text']}\n")
+        ctx[f"bundles/{prof}.md"] = "".join(parts)
+
+    # Library: full capability specs grouped by library group
+    by_group: dict[str, list[dict[str, Any]]] = {}
+    for entry in doc["library"]:
+        group = entry["id"].split("/", 1)[0]
+        by_group.setdefault(group, []).append(entry)
+
+    for group in sorted(by_group):
+        parts = [f"# Hexis Software Library — {group}\n\n"]
+        for e in by_group[group]:
+            parts.append(f"## {e['id']} ({e['source']}) — {e['capability']}\n\n")
+            parts.append(f"- **Status**: {e['status']}\n")
+            parts.append(f"- **Approved**: {e['approved_package_or_implementation']}\n")
+            if e.get("reference_example"):
+                parts.append(f"- **Example**: {e['reference_example']}\n")
+            if e.get("rules"):
+                parts.append("- **Rules**:\n")
+                for r in e["rules"]:
+                    parts.append(f"  - {r}\n")
+            if e.get("verification"):
+                parts.append(f"- **Verification**: {e['verification']}\n")
+            if e.get("exceptions"):
+                parts.append(f"- **Exceptions**: {e['exceptions']}\n")
+            parts.append("\n")
+        ctx[f"library/{group}.md"] = "".join(parts)
+
+    # Local artifacts
+    for item in doc["local_artifacts"]:
+        ctx[f"artifacts/{item['name']}"] = item["text"] + "\n"
+
+    return ctx
+
+
+def write_context_files(context_dir: Path, ctx_files: dict[str, str]) -> list[Path]:
+    written: list[Path] = []
+    for rel, content in sorted(ctx_files.items()):
+        dest = context_dir / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        written.append(dest)
+    return written
+
+
+def render_compact_markdown(
+    doc: dict[str, Any],
+    max_bytes: int = DEFAULT_COMPACT_BUDGET,
+    context_rel_prefix: str = ".hexis/context",
+) -> str:
+    """Render compact, budget-enforced Markdown in strict priority order.
+
+    Never silently truncates or drops mandatory requirements; raises HexisError
+    with a per-section byte breakdown if mandatory content exceeds max_bytes.
+    """
+    header = f"## Hexis {doc['version']} (compact) · {', '.join(doc['profiles'])}\n\n"
+
+    # 1. Project-specific overrides & local guidance (MANDATORY)
+    sec1_lines: list[str] = []
+    for rule in doc["rules"]:
+        if rule["source"] in ("user", "project"):
+            sec1_lines.append(f"- **{rule['key']}** ({rule['source']}) — {rule['text']}\n")
+    for item in doc["local_guidance"]:
+        sec1_lines.append(f"\n<!-- local:development-guidance.d/{item['name']} -->\n{item['text']}\n")
+    sec1 = "### 1. Project overrides & local guidance\n\n" + "".join(sec1_lines) + "\n" if sec1_lines else ""
+
+    # 2. Applicable mandatory engineering constraints (MANDATORY)
+    sec2_lines: list[str] = []
+    for rule in doc["rules"]:
+        if rule["source"] in ("user", "project"):
+            continue
+        if not rule["short_key"].startswith("doc-"):
+            sec2_lines.append(f"- **{rule['key']}** — {rule['text']}\n")
+        else:
+            prof = rule["key"].split(".", 1)[0]
+            for line in rule["text"].splitlines():
+                if "`[Mandatory]`" in line and not line.strip().startswith("* **`[Mandatory]`**: Non-negotiable"):
+                    sec2_lines.append(f"- ({prof}) {_strip_mandatory_prefix(line)}\n")
+    sec2 = "### 2. Mandatory engineering constraints\n\n" + "".join(sec2_lines) + "\n" if sec2_lines else ""
+
+    # 3. Mandatory & project-overridden software capabilities (MANDATORY)
+    mandatory_libs = [
+        e for e in doc["library"]
+        if e.get("status", "").lower() == "mandatory" or e.get("source") == "project"
+    ]
+    recommended_libs = [
+        e for e in doc["library"]
+        if not (e.get("status", "").lower() == "mandatory" or e.get("source") == "project")
+    ]
+    sec3_lines: list[str] = []
+    for e in mandatory_libs:
+        sec3_lines.append(
+            f"- **{e['id']}** ({e['source']}) · {e['capability']} — {e['approved_package_or_implementation']}\n"
+        )
+        for r in e.get("rules", []) or []:
+            sec3_lines.append(f"  - {r}\n")
+        if e.get("exceptions") and e["exceptions"].strip().lower() != "none":
+            sec3_lines.append(f"  - *Exceptions*: {e['exceptions']}\n")
+    sec3 = "### 3. Mandatory software capabilities\n\n" + "".join(sec3_lines) + "\n" if sec3_lines else ""
+
+    # 4. Verification requirements (MANDATORY)
+    verif_seen: set[str] = set()
+    sec4_lines: list[str] = []
+    for e in mandatory_libs:
+        v = e.get("verification", "").strip()
+        if v and v not in verif_seen:
+            verif_seen.add(v)
+            sec4_lines.append(f"- ({e['id']}) {v}\n")
+    for item in doc["local_artifacts"]:
+        sec4_lines.append(f"- Local artifact `{item['name']}`: consult `{context_rel_prefix}/artifacts/{item['name']}`\n")
+    sec4 = "### 4. Verification requirements\n\n" + "".join(sec4_lines) + "\n" if sec4_lines else ""
+
+    # 6. On-demand guidance index (ALWAYS INCLUDED)
+    ctx_files = build_context_files(doc)
+    sec6_lines: list[str] = [
+        "Consult these local files on demand before working in the corresponding area:\n\n"
+    ]
+    for rel in sorted(ctx_files):
+        if rel.startswith("bundles/"):
+            bundle = rel[len("bundles/") : -3]
+            sec6_lines.append(
+                f"- **{bundle} guidance** (architecture, rationale, non-mandatory practices): `{context_rel_prefix}/{rel}`\n"
+            )
+        elif rel.startswith("library/"):
+            group = rel[len("library/") : -3]
+            count = sum(1 for e in doc["library"] if e["id"].startswith(f"{group}/"))
+            sec6_lines.append(
+                f"- **{group} library** ({count} capabilities with examples, rules & verification): `{context_rel_prefix}/{rel}`\n"
+            )
+        elif rel.startswith("artifacts/"):
+            name = rel[len("artifacts/") :]
+            sec6_lines.append(f"- **local artifact `{name}`**: `{context_rel_prefix}/{rel}`\n")
+    sec6 = "### 6. On-demand guidance index\n\n" + "".join(sec6_lines)
+
+    mandatory_total = _utf8_len(header + sec1 + sec2 + sec3 + sec4 + sec6)
+    if mandatory_total > max_bytes:
+        breakdown = (
+            f"Compact budget exceeded: mandatory content requires {mandatory_total} UTF-8 bytes "
+            f"(budget: {max_bytes} bytes).\n"
+            f"  Header:                         {_utf8_len(header)} bytes\n"
+            f"  1. Project overrides & local:   {_utf8_len(sec1)} bytes\n"
+            f"  2. Mandatory constraints:       {_utf8_len(sec2)} bytes\n"
+            f"  3. Mandatory capabilities:      {_utf8_len(sec3)} bytes\n"
+            f"  4. Verification requirements:   {_utf8_len(sec4)} bytes\n"
+            f"  6. On-demand guidance index:    {_utf8_len(sec6)} bytes\n"
+            f"Increase --max-bytes or narrow active profiles/local overrides."
+        )
+        raise HexisError(breakdown)
+
+    # 5. Recommended software capabilities (fit cleanly within remaining budget)
+    sec5 = ""
+    if recommended_libs:
+        sec5_header = "### 5. Recommended software capabilities\n\n"
+        sec5_lines: list[str] = []
+        omitted = 0
+        remaining = max_bytes - mandatory_total - _utf8_len(sec5_header) - 1
+        # Reserve space for a possible footer line
+        footer_reserve = 96
+        for e in recommended_libs:
+            group = e["id"].split("/", 1)[0]
+            line = (
+                f"- **{e['id']}** · {e['capability']} ({e['status']}) — "
+                f"{e['approved_package_or_implementation']} "
+                f"(see `{context_rel_prefix}/library/{group}.md`)\n"
+            )
+            line_bytes = _utf8_len(line)
+            if line_bytes <= remaining - footer_reserve:
+                sec5_lines.append(line)
+                remaining -= line_bytes
+            else:
+                omitted += 1
+        if omitted:
+            sec5_lines.append(
+                f"- *({omitted} additional recommendations available in `{context_rel_prefix}/library/`)*\n"
+            )
+        if sec5_lines:
+            sec5 = sec5_header + "".join(sec5_lines) + "\n"
+
+    result = header + sec1 + sec2 + sec3 + sec4 + sec5 + sec6
+    if _utf8_len(result) > max_bytes:
+        raise HexisError(
+            f"Rendered compact output ({_utf8_len(result)} bytes) exceeds budget ({max_bytes} bytes)"
+        )
+    return result
+
+
+def compute_stats(doc: dict[str, Any], rendered: str, mode: str) -> dict[str, Any]:
+    """Compute UTF-8 byte contribution per profile, library group, and local extension."""
+    by_profile: dict[str, int] = {}
+    for r in doc["rules"]:
+        prof = r["key"].split(".", 1)[0]
+        by_profile[prof] = by_profile.get(prof, 0) + _utf8_len(r["text"])
+
+    by_library_group: dict[str, int] = {}
+    for e in doc["library"]:
+        group = e["id"].split("/", 1)[0]
+        size = (
+            _utf8_len(e["capability"])
+            + _utf8_len(e["approved_package_or_implementation"])
+            + sum(_utf8_len(x) for x in e.get("rules", []))
+            + _utf8_len(e.get("reference_example", ""))
+            + _utf8_len(e.get("verification", ""))
+            + _utf8_len(e.get("exceptions", ""))
+        )
+        by_library_group[group] = by_library_group.get(group, 0) + size
+
+    local_guidance_bytes = sum(_utf8_len(i["text"]) for i in doc["local_guidance"])
+    local_artifacts_bytes = sum(_utf8_len(i["text"]) for i in doc["local_artifacts"])
+    return {
+        "mode": mode,
+        "rendered_bytes": _utf8_len(rendered),
+        "profiles": by_profile,
+        "library_groups": dict(sorted(by_library_group.items())),
+        "local_guidance_bytes": local_guidance_bytes,
+        "local_artifacts_bytes": local_artifacts_bytes,
+    }
+
+
+def format_stats(stats: dict[str, Any]) -> str:
+    lines = [
+        f"Hexis stats ({stats['mode']} mode): {stats['rendered_bytes']} UTF-8 bytes total",
+        "  Profiles (source text):",
+    ]
+    for k, v in stats["profiles"].items():
+        lines.append(f"    - {k:26s} {v:7d} bytes")
+    if stats["library_groups"]:
+        lines.append("  Library groups (source text):")
+        for k, v in stats["library_groups"].items():
+            lines.append(f"    - {k:26s} {v:7d} bytes")
+    lines.append(f"  Local guidance drop-ins:     {stats['local_guidance_bytes']:7d} bytes")
+    lines.append(f"  Local artifacts drop-ins:    {stats['local_artifacts_bytes']:7d} bytes")
+    return "\n".join(lines) + "\n"
 
 
 def default_user_config() -> Path | None:
@@ -532,6 +804,29 @@ def main(argv: list[str] | None = None) -> int:
         help="Ignore user-level configuration for reproducible/CI runs",
     )
     parser.add_argument(
+        "--mode",
+        choices=("full", "compact"),
+        default="full",
+        help="Extraction mode: 'full' (default) or 'compact' (budget-enforced with on-demand index)",
+    )
+    parser.add_argument(
+        "--max-bytes",
+        type=int,
+        default=None,
+        help=f"Maximum UTF-8 byte budget (default: {DEFAULT_COMPACT_BUDGET} in compact mode; unbounded in full mode)",
+    )
+    parser.add_argument(
+        "--context-dir",
+        type=Path,
+        default=None,
+        help="Directory to write supplementary on-demand Markdown files in compact mode",
+    )
+    parser.add_argument(
+        "--stats",
+        action="store_true",
+        help="Print per-profile, library-group, and local-extension byte size diagnostics to stderr",
+    )
+    parser.add_argument(
         "--format",
         choices=("markdown", "json"),
         default="markdown",
@@ -548,15 +843,34 @@ def main(argv: list[str] | None = None) -> int:
     user_cfg = None if args.no_user_config else (args.user_config or default_user_config())
     try:
         doc = extract(args.reference, args.project, user_cfg)
+        if args.mode == "compact":
+            budget = args.max_bytes if args.max_bytes is not None else DEFAULT_COMPACT_BUDGET
+            markdown = render_compact_markdown(doc, max_bytes=budget)
+            if args.context_dir is not None:
+                write_context_files(args.context_dir, build_context_files(doc))
+        else:
+            markdown = render_markdown(doc)
+            if args.max_bytes is not None and _utf8_len(markdown) > args.max_bytes:
+                raise HexisError(
+                    f"Full output ({_utf8_len(markdown)} UTF-8 bytes) exceeds --max-bytes ({args.max_bytes})"
+                )
     except HexisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    rendered = (
-        json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
-        if args.format == "json"
-        else render_markdown(doc)
-    )
+    if args.format == "json":
+        payload = dict(doc)
+        if args.mode == "compact":
+            payload["mode"] = "compact"
+            payload["rendered_bytes"] = _utf8_len(markdown)
+            payload["context_files"] = sorted(build_context_files(doc).keys())
+        rendered = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    else:
+        rendered = markdown
+
+    if args.stats:
+        sys.stderr.write(format_stats(compute_stats(doc, markdown, args.mode)))
+
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
     else:

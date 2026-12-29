@@ -6,18 +6,18 @@ Python and FastAPI-specific engineering practices designed to compose with `engi
 
 ## 1. Environment, Packaging & Project Layout
 
-* **`[Mandatory]`** Use `pyproject.toml` with a locked virtual environment (`uv` + `uv.lock` preferred; Poetry/Hatch acceptable when already standardized). Never install dependencies into system Python or rely on unpinned `requirements.txt` for applications.
+* **`[Mandatory]`** Use `pyproject.toml` with a locked, project-local virtual environment (managed by the project's approved dependency tool). Never install dependencies into system Python or rely on unpinned `requirements.txt` for applications.
 * **`[Recommended]`** Organize non-trivial services by domain/feature package rather than giant flat `routers.py` / `schemas.py` / `models.py` monoliths:
   ```text
   src/<app>/
   ├── main.py          # FastAPI app factory, lifespan, middleware, exception handlers
-  ├── config.py        # pydantic-settings typed configuration
-  ├── db.py            # engine, session factory, transaction helpers
+  ├── config.py        # Typed runtime configuration & secret loading
+  ├── db.py            # Persistence engine, session factory, transaction helpers (when applicable)
   └── <domain>/
       ├── router.py    # HTTP transport only (status codes, Depends, DTO mapping)
       ├── schemas.py   # Pydantic v2 request/response models
       ├── service.py   # Domain logic & use cases (framework-independent)
-      └── models.py    # Persistence / ORM models
+      └── models.py    # Persistence models (when applicable)
   ```
 * **`[Context-dependent]`** Small single-purpose microservices (3–5 endpoints) can stay flat (`main.py`, `schemas.py`, `service.py`) until domain boundaries justify sub-packages.
 
@@ -25,9 +25,9 @@ Python and FastAPI-specific engineering practices designed to compose with `engi
 
 ## 2. Async vs Sync Endpoints & Event-Loop Hygiene
 
-* **`[Mandatory]`** Never run blocking I/O (synchronous `requests`, blocking `psycopg2`/`sqlite3`, heavy disk reads, `time.sleep`, or CPU-bound loops) inside an `async def` FastAPI endpoint or dependency. Doing so stalls the entire Uvicorn `asyncio` event loop for every concurrent request.
+* **`[Mandatory]`** Never run blocking I/O (synchronous HTTP clients, blocking DB drivers, heavy disk reads, `time.sleep`, or CPU-bound loops) inside an `async def` FastAPI endpoint or dependency. Doing so stalls the entire ASGI event loop for every concurrent request.
 * **`[Recommended]`** Follow FastAPI's concurrency rule strictly:
-  * Use `async def` **only** when the endpoint awaits genuinely async I/O (`httpx.AsyncClient`, async SQLAlchemy + `asyncpg`/`aiosqlite`, `redis.asyncio`).
+  * Use `async def` **only** when the endpoint awaits genuinely async I/O (async HTTP clients, async DB drivers, async cache clients).
   * Use plain `def` when calling synchronous libraries — FastAPI automatically dispatches `def` endpoints to AnyIO's worker threadpool.
   * For CPU-bound work inside an async path, offload to a process pool (`ProcessPoolExecutor`) or background worker queue rather than the event loop.
 * **`[Recommended]`** Manage shared clients, DB engines, and connection pools in FastAPI's `lifespan` async context manager (`@asynccontextmanager async def lifespan(app: FastAPI)`) instead of deprecated `@app.on_event("startup")` / `"shutdown"` hooks or import-time globals.
@@ -53,10 +53,11 @@ Python and FastAPI-specific engineering practices designed to compose with `engi
 
 ## 5. Persistence & Migrations
 
-* **`[Recommended]`** Use SQLAlchemy 2.0 typed style (`Mapped[...]`, `mapped_column(...)`, `select(...)`) with Alembic migrations for relational databases.
-* **`[Mandatory]`** Disable implicit lazy loading in async SQLAlchemy (`lazy="raise"` or explicit `selectinload` / `joinedload`) — implicit lazy loads fail with `MissingGreenlet` in async sessions and cause N+1 queries in sync sessions.
-* **`[Mandatory]`** Never modify production schemas with `Base.metadata.create_all()`; always ship versioned, reviewed Alembic migrations.
-* **`[Recommended]`** Keep transaction boundaries explicit at the use-case/service boundary (`async with session.begin():` or explicit commit/rollback per unit of work).
+This section applies when the service uses relational persistence; select the concrete ORM/driver and migration tool in the software library.
+
+* **`[Mandatory]`** Disable implicit lazy loading in async persistence sessions (require explicit eager loading or separate queries) — implicit lazy loads fail at runtime in async contexts and cause N+1 queries in sync sessions.
+* **`[Mandatory]`** Never modify production schemas via runtime table auto-creation; ship all schema changes as versioned, reviewed migrations.
+* **`[Recommended]`** Keep transaction boundaries explicit at the use-case/service boundary (explicit commit/rollback per unit of work).
 
 ---
 
@@ -64,13 +65,13 @@ Python and FastAPI-specific engineering practices designed to compose with `engi
 
 * **`[Recommended]`** Raise typed domain exceptions from services and register centralized FastAPI exception handlers (`app.add_exception_handler`) that map them to consistent RFC 9457 (`application/problem+json`) or uniform JSON error payloads.
 * **`[Mandatory]`** Never expose raw stack traces, SQL errors, or internal file paths in production HTTP responses.
-* **`[Recommended]`** Use structured logging (`structlog` or JSON-formatted `logging`) with request correlation IDs propagated via `contextvars` middleware, and expose lightweight `/healthz` (liveness) and `/readyz` (readiness) endpoints.
+* **`[Recommended]`** Use structured logging (via the project's approved logging library or JSON-formatted `logging`) with request correlation IDs propagated via `contextvars` middleware, and expose lightweight `/healthz` (liveness) and `/readyz` (readiness) endpoints.
 
 ---
 
 ## 7. Security & Configuration
 
-* **`[Mandatory]`** Load all configuration and secrets via `pydantic-settings` (`BaseSettings`) with `SecretStr` for credentials; fail fast at startup if required configuration is missing.
+* **`[Mandatory]`** Load all configuration and secrets through a typed settings loader with secret redaction for credentials; fail fast at startup if required configuration is missing.
 * **`[Mandatory]`** Configure CORS (`CORSMiddleware`) explicitly — never combine `allow_origins=["*"]` with `allow_credentials=True`.
 * **`[Mandatory]`** Enforce authentication and authorization via explicit dependencies on routers/endpoints (deny-by-default on protected routers), validate JWT signatures/audience/expiry strictly, and enforce request body size limits and rate limiting at the edge or middleware layer.
 
@@ -79,12 +80,12 @@ Python and FastAPI-specific engineering practices designed to compose with `engi
 ## 8. Background Tasks vs Distributed Queues
 
 * **`[Context-dependent]`** Use FastAPI's `BackgroundTasks` only for short, best-effort, non-critical post-response work (e.g., sending an audit ping or fire-and-forget notification) that can tolerate being lost if the worker restarts.
-* **`[Recommended]`** Use a durable task queue (Celery, Dramatiq, ARQ, or Taskiq backed by Redis/RabbitMQ/Postgres) for long-running, retryable, or business-critical jobs (emails, billing, report generation, external webhooks).
+* **`[Recommended]`** Use an approved durable task queue for long-running, retryable, or business-critical jobs (emails, billing, report generation, external webhooks).
 
 ---
 
 ## 9. Typing, Linting, Formatting & Testing
 
-* **`[Mandatory]`** Run `ruff format`, `ruff check`, and static type checking (`mypy` or `pyright`) cleanly in CI.
-* **`[Recommended]`** Test FastAPI endpoints with `pytest` + `httpx.AsyncClient(transport=ASGITransport(app=app), ...)` (or `TestClient` for sync apps), overriding external dependencies via `app.dependency_overrides` rather than monkeypatching deep internals.
-* **`[Recommended]`** Run database integration tests against a real isolated database (transactional rollback or ephemeral SQLite/Postgres container) so SQL constraints, migrations, and serialization are genuinely verified.
+* **`[Mandatory]`** Run the repository's configured formatter, linter, static type checker, and test suite cleanly in CI.
+* **`[Recommended]`** Test FastAPI endpoints in-process against the ASGI app using an approved async/sync HTTP test client, overriding external dependencies via `app.dependency_overrides` rather than monkeypatching deep internals.
+* **`[Recommended]`** When the service uses a database, run integration tests against a real isolated database (transactional rollback or ephemeral container) so SQL constraints, migrations, and serialization are genuinely verified.

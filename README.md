@@ -42,7 +42,7 @@ Example for a Rust project
 
 ```json
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "profiles": ["general", "rust"],
   "library": [
     "rust/*",
@@ -79,24 +79,34 @@ Practices (`composable/`) and approved software/packages (`library/`) are kept s
 
 ## Extract LLM instructions
 
-Standalone reference extractors compile `hexis.json`, `.hexis.json`, enabled `library-available/` entries, and `.hexis/*.d/` drop-ins into a single deterministic Markdown (or JSON) instruction document ready for an LLM or agent:
+Standalone reference extractors compile `hexis.json`, `.hexis.json`, enabled `library/` entries, and `.hexis/*.d/` drop-ins into deterministic Markdown (or JSON) instructions:
+
+- **`--mode full`** (default for `hexis_extract.py` / `hexis-extract`): emits the complete engineering guidance, library specs, and local drop-ins — ideal for consumers that manage context explicitly across bounded experiments.
+- **`--mode compact`** (default for `hexis_init.py`, default `--max-bytes 24576`): emits a concise, budget-enforced contract containing all mandatory rules, project overrides, and an index to on-demand supplementary files written under `.hexis/context/`. Never silently truncates; fails explicitly if mandatory content exceeds `--max-bytes`. Pass `--stats` to inspect per-profile and library-group byte sizes.
+- **Safe initialization & regeneration**: `hexis_init.py` preserves handwritten content in existing `AGENTS.md`, `.claude/rules/hexis.md`, and `.agents/rules/hexis.md` using `<!-- HEXIS:START -->` / `<!-- HEXIS:END -->` managed blocks, supports `--dry-run`, and provides `--regenerate` to recompile from existing `.hexis.json` without resetting it.
 
 - **Python** (stdlib-only, zero dependencies): [implementations/python/](implementations/python/README.md)
   ```bash
-  python3 implementations/python/hexis_extract.py --reference hexis.json --project examples/project --no-user-config
+  python3 implementations/python/hexis_extract.py --reference hexis.json --project examples/project --no-user-config --mode compact --stats
   ```
 - **Rust** (minimal standalone crate): [implementations/rust/](implementations/rust/README.md)
   ```bash
-  cargo run --manifest-path implementations/rust/Cargo.toml -- --reference hexis.json --project examples/project --no-user-config
+  cargo run --manifest-path implementations/rust/Cargo.toml -- --reference hexis.json --project examples/project --no-user-config --mode compact --stats
   ```
 
 Both implementations produce identical Markdown and JSON output.
 
-## Maintain the reference
+## Maintain and verify the reference
 
-Edit the Markdown, YAML and examples under `composable/`, the software library entries under `library/`, and the short rules in `profiles.json`. Run `python3 pack.py` and `python3 check.py` from this directory. Commit the generated `hexis.json` with its source files. It carries the full registry, practices, and library catalogue for layered configuration.
+Edit the Markdown, YAML and examples under `composable/`, the software library entries under `library/`, the security checks under `checks/`, and the short rules in `profiles.json`. Run `python3 pack.py` to rebuild `hexis.json`, then run the full verification suite:
 
-A document section has a stable override key while its heading remains unchanged. Check generated keys when renaming headings. Version changes must be reflected in `profiles.json`, `composable/manifest.yml` and the example pins. Schema 3 requires a consumer supporting the separated `library` catalogue.
+```bash
+python3 verify.py
+```
+
+`verify.py` checks reference integrity and cross-references (`check.py`), builds and tests the Rust extractor (`cargo test` + `cargo clippy`), and runs the Python acceptance and parity suite (`tests/test_hexis.py`).
+
+A document section has a stable override key while its heading remains unchanged. Check generated keys when renaming headings. Version changes must be reflected in `profiles.json`, `composable/manifest.yml`, `implementations/rust/Cargo.toml`, and the example pins. Schema 3 packages `files`, `library`, and `checks` directly in `hexis.json`.
 
 ## Publish and consume updates
 

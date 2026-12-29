@@ -6,7 +6,7 @@ Django-specific engineering practices designed to compose with `engineering-foun
 
 ## 1. Environment, Project Layout & App Boundaries
 
-* **`[Mandatory]`** Manage dependencies with `pyproject.toml` and a lockfile (`uv` + `uv.lock` preferred) inside a project-local virtual environment — never install packages into system Python.
+* **`[Mandatory]`** Manage dependencies with `pyproject.toml` and a lockfile inside a project-local virtual environment — never install packages into system Python.
 * **`[Recommended]`** Design Django apps around cohesive business domains (`billing`, `accounts`, `catalog`) rather than splitting by technical layer (`models_app`, `views_app`) or creating a new app for every single model.
 * **`[Recommended]`** Separate business logic cleanly from HTTP views and model definitions:
   * **Models (`models.py`)**: Schema, DB constraints (`CheckConstraint`, `UniqueConstraint`), indexes, and small model-local invariants/custom `QuerySet` methods.
@@ -19,7 +19,7 @@ Django-specific engineering practices designed to compose with `engineering-foun
 
 ## 2. Configuration & 12-Factor Settings
 
-* **`[Mandatory]`** Never commit `SECRET_KEY`, database credentials, API keys, or `DEBUG = True` production defaults. Load environment-specific configuration via `django-environ` or `pydantic-settings` and fail fast on missing required variables.
+* **`[Mandatory]`** Never commit `SECRET_KEY`, database credentials, API keys, or `DEBUG = True` production defaults. Load environment-specific configuration via the project's approved typed settings loader and fail fast on missing required variables.
 * **`[Mandatory]`** Always set `ALLOWED_HOSTS` explicitly in non-debug environments, and enforce HTTPS/cookie security flags (`SECURE_SSL_REDIRECT`, `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE`, `SECURE_HSTS_SECONDS`) in production settings.
 * **`[Recommended]`** Use a single clear settings module (or minimal `base.py` + thin `dev.py`/`prod.py`/`test.py`) driven by environment variables rather than sprawling inheritance trees of settings files.
 
@@ -39,9 +39,9 @@ Django-specific engineering practices designed to compose with `engineering-foun
 ## 4. Views, Forms, Templates & APIs
 
 * **`[Context-dependent]`** Match the presentation/API stack to the product:
-  * **Server-rendered interactive web apps**: Django templates + Django Forms + **HTMX** (and Alpine.js where small client-side UI state is needed) — minimal build complexity and strong productivity.
-  * **Typed JSON APIs**: **Django Ninja** (Pydantic v2 + OpenAPI, fast ergonomics) or **Django REST Framework (DRF)** (mature ecosystem, viewsets, browsable API, rich third-party auth/filtering).
-* **`[Recommended]`** Always validate user input through Django `Form`/`ModelForm`, DRF `Serializer`, or Django Ninja `Schema` — never assign `request.POST` or `request.data` fields directly onto models.
+  * **Server-rendered interactive web apps**: Django templates + Django Forms (plus progressive HTML enhancement where approved) — minimal build complexity and strong productivity.
+  * **Typed JSON APIs**: Use the project's approved Django API library with explicit schemas/serializers and OpenAPI documentation.
+* **`[Recommended]`** Always validate user input through Django `Form`/`ModelForm` or explicit API schemas/serializers — never assign `request.POST` or raw request payload fields directly onto models.
 * **`[Recommended]`** Return explicit pagination on every collection endpoint or list view; never return unbounded table dumps.
 
 ---
@@ -65,6 +65,6 @@ Django-specific engineering practices designed to compose with `engineering-foun
 
 ## 7. Static Analysis, Formatting & Testing
 
-* **`[Mandatory]`** Run `ruff format`, `ruff check`, and `python manage.py check` (plus `--deploy` in release CI) and ensure no unapplied/missing migrations exist (`python manage.py makemigrations --check --dry-run`).
-* **`[Recommended]`** Use `pytest` + `pytest-django` (or Django's built-in `TestCase`) with `factory-boy` / `model-bakery` for concise test fixtures, and use `django_assert_num_queries` on list/detail views to lock in N+1 prevention.
-* **`[Recommended]`** Adopt `mypy` with `django-stubs` (or `pyright`) for type safety across services, selectors, and typed APIs.
+* **`[Mandatory]`** Run the project's configured formatter, linter, and `python manage.py check` (plus `--deploy` in release CI) and ensure no unapplied/missing migrations exist (`python manage.py makemigrations --check --dry-run`).
+* **`[Recommended]`** Use the project's approved test runner and model fixture helpers, and assert query counts (`assertNumQueries`) on list/detail views to lock in N+1 prevention.
+* **`[Recommended]`** Run static type checking with Django type stubs across services, selectors, and typed APIs.
