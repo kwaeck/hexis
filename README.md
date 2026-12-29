@@ -4,6 +4,8 @@ A shared space of capabilities for AI engineering.
 
 A versioned, data-only engineering reference packaged as plain JSON. Keep organisation and product requirements in their own repositories.
 
+![Hexis CLI demo: auto-detect stack, compile agent rules, scan for security issues, and emit a CycloneDX SBOM](docs/demo.gif)
+
 ## Quick start
 
 Follow the [5-minute hands-on walkthrough](QUICKSTART.md) (Hello World i18n API → customize library & drop-ins → extract LLM instructions → security scan & CycloneDX SBOM), or run the unified `hexis` CLI directly.
@@ -128,3 +130,12 @@ A document section has a stable override key while its heading remains unchanged
 Maintain a public GitHub repository with a `main` branch. Change the numeric `x.y.z` version for every release, including formatting changes. Commit the reference and tag the same revision. Keep `hexis.json` below 512 KiB. To check an embedded copy in a downstream repository for drift, run `python3 check.py /path/to/embedded/hexis.json`.
 
 Consumers can fetch `main/hexis.json` over HTTPS, verify the previewed content with its SHA-256 digest, and cache installed versions locally. Pin a specific `version` in user or project configuration (an explicit project pin takes precedence) to keep builds reproducible or restore an earlier release. Keep copies of older releases when upgrading an embedded reference.
+
+## License
+
+Dual-licensed under either of:
+
+- [MIT License](LICENSE-MIT)
+- [Apache License, Version 2.0](LICENSE-APACHE)
+
+at your option.
