@@ -1,0 +1,10 @@
+id: "django/static-files-production-wsgi-asgi-serving"
+capability: "Static Files & Production WSGI/ASGI Serving"
+status: "Recommended"
+approved_package_or_implementation: "gunicorn (WSGI) or uvicorn/granian (ASGI) + WhiteNoise (or CDN/object storage via django-storages for media)"
+reference_example: "WhiteNoise CompressedManifestStaticFilesStorage for hashed static assets"
+rules:
+  - "Never use manage.py runserver in production."
+  - "Store user-uploaded media in external object storage (S3-compatible via django-storages) in multi-instance deployments."
+verification: "collectstatic --noinput check in CI/container build"
+exceptions: "Reverse-proxy deployments serving collected static files directly via Nginx/Caddy"

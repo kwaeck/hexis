@@ -1,0 +1,10 @@
+id: "web-ui/frontend-bundling-dev-server"
+capability: "Frontend Bundling & Dev Server"
+status: "Context-dependent"
+approved_package_or_implementation: "Vite (TypeScript + CSS bundling + HMR); alternative: zero-build static ESM/CSS served directly by Node for minimal tools"
+reference_example: "vite build -> dist/ served by Node static middleware"
+rules:
+  - "Use Vite when bundling TypeScript UI modules, CSS, and icons for a standalone app."
+  - "Skip a bundler only when the UI is tiny and pure static HTML/CSS/ESM stays simpler to maintain."
+verification: "pnpm run build (or matching package manager) succeeds cleanly with zero TypeScript errors"
+exceptions: "Pure server-rendered HTML + HTMX tools with minimal JS"

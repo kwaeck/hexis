@@ -1,0 +1,10 @@
+id: "fastapi/automated-api-integration-testing"
+capability: "Automated API & Integration Testing"
+status: "Recommended"
+approved_package_or_implementation: "pytest + pytest-asyncio + httpx (ASGITransport) + polyfactory / factory-boy (optional fixtures)"
+reference_example: "artifacts/service-and-router-pattern.md"
+rules:
+  - "Test HTTP contracts, status codes, validation errors, auth boundaries, and DB transactions end-to-end with httpx.AsyncClient."
+  - "Use app.dependency_overrides cleanly (and clear overrides in fixture teardown) instead of fragile monkeypatching."
+verification: "uv run pytest"
+exceptions: "Pure sync FastAPI apps may use fastapi.testclient.TestClient"

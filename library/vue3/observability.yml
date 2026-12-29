@@ -1,0 +1,9 @@
+id: "vue3/observability"
+capability: "Observability"
+status: "Recommended"
+approved_package_or_implementation: "Project-approved diagnostics"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Exclude personal data and credentials. Respect offline operation."
+verification: "Exclude personal data and credentials. Respect offline operation."
+exceptions: "Follow the project contract."

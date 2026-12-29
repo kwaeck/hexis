@@ -1,0 +1,10 @@
+id: "python/structured-logging"
+capability: "Structured Logging"
+status: "Recommended"
+approved_package_or_implementation: "structlog (JSON in prod, console in dev); alternative: stdlib logging for small CLIs"
+reference_example: "logger.info('job_completed', job_id=job_id, duration_ms=elapsed)"
+rules:
+  - "Configure logging in application entry points only; libraries emit to named loggers without installing handlers."
+  - "Never log credentials, tokens, or unnecessary PII."
+verification: "Test assertions verifying structured fields and secret redaction"
+exceptions: "Tiny single-file scripts may write concise messages to stderr"

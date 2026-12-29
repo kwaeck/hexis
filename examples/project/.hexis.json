@@ -1,0 +1,16 @@
+{
+  "version": "0.3.0",
+  "profiles": ["general", "rust", "vue3", "local-first"],
+  "library": [
+    "rust/*",
+    "!rust/embedded-relational-persistence",
+    "vue3/*",
+    "common/oidc-auth",
+    "common/postgres",
+    "common/otel-logging",
+    "local/*"
+  ],
+  "rules": {
+    "vue3.services": "Use the project's /api/v1/ service boundary. Preserve origin, session and CSRF checks. Never open the store directly from the UI."
+  }
+}

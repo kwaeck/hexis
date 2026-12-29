@@ -1,0 +1,11 @@
+id: "gpui/document-presentation-rich-text-code-editing-dif"
+capability: "Document Presentation, Rich Text, Code Editing & Diffs"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::text (TextView::markdown, TextView::html, TextViewState), gpui_component::input (Editor, Rope), gpui_component::diff, gpui_component::highlighter"
+reference_example: "artifacts/gpui-component-selection-map.md"
+rules:
+  - "Use TextView::markdown / TextView::html for read-only formatted documents instead of hand-building Markdown renderers."
+  - "Use input::Editor (rope-backed) with highlighter for code or large structured text editing."
+  - "Use gpui_component::diff for read-only virtualized patch/diff viewing."
+verification: "Visual verification with representative long documents, code blocks, and diffs in light and dark themes"
+exceptions: "Plain single-line labels and short status messages should use Label or div text directly"

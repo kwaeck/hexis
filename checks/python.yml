@@ -1,0 +1,51 @@
+checks:
+  - id: "python/no-subprocess-shell-true"
+    profiles: ["python", "fastapi", "django"]
+    severity: "error"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "regex"
+    globs: ["*.py"]
+    pattern: "subprocess\\.[a-zA-Z_]+\\([^)]*shell\\s*=\\s*True"
+    message: "subprocess called with shell=True; risk of command injection."
+    remediation: "Pass an argument list with shell=False (the default)."
+
+  - id: "python/no-unsafe-yaml-load"
+    profiles: ["python", "fastapi", "django"]
+    severity: "error"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "regex"
+    globs: ["*.py"]
+    pattern: "\\byaml\\.load\\s*\\((?!.*Loader\\s*=\\s*(yaml\\.)?SafeLoader)"
+    message: "Unsafe yaml.load() call without SafeLoader allows arbitrary code execution."
+    remediation: "Use yaml.safe_load() instead."
+
+  - id: "python/no-tls-verify-false"
+    profiles: ["python", "fastapi", "django"]
+    severity: "error"
+    hexis_rule: "python/http-client"
+    kind: "regex"
+    globs: ["*.py"]
+    pattern: "\\bverify\\s*=\\s*False\\b"
+    message: "TLS certificate verification disabled (verify=False)."
+    remediation: "Remove verify=False and pass a valid CA bundle if using a custom root CA."
+
+  - id: "python/no-eval-exec-pickle"
+    profiles: ["python", "fastapi", "django"]
+    severity: "warning"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "regex"
+    globs: ["*.py"]
+    pattern: "\\b(eval|exec|pickle\\.loads|pickle\\.load)\\s*\\("
+    skip_tests: true
+    message: "Dynamic code execution or unsafe pickle deserialization detected."
+    remediation: "Use safe structured formats (JSON, Pydantic, ast.literal_eval) instead of eval/exec/pickle."
+
+  - id: "python/no-fstring-sql"
+    profiles: ["python", "fastapi", "django"]
+    severity: "error"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "regex"
+    globs: ["*.py"]
+    pattern: "execute\\(\\s*f[\"']\\s*(SELECT|INSERT|UPDATE|DELETE)\\b"
+    message: "Possible SQL injection via f-string interpolation in execute()."
+    remediation: "Use parameterized queries (e.g. :param or %s placeholders with bound arguments)."

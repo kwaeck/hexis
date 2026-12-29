@@ -1,0 +1,11 @@
+id: "gpui/workspace-layout-split-panes-dockable-panels"
+capability: "Workspace Layout, Split Panes & Dockable Panels"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::resizable (h_resizable, v_resizable, ResizablePanelGroup) and gpui_component::dock (DockArea)"
+reference_example: "artifacts/gpui-component-selection-map.md"
+rules:
+  - "Use h_resizable / v_resizable with ResizableState for 2- or 3-pane split workspaces."
+  - "Use DockArea when users need IDE-style draggable tabs, nested splits, edge docks, and serializable layouts."
+  - "Always pair flex_1() with min_w_0() / min_h_0() and overflow_hidden() on pane contents."
+verification: "Manual resize walkthrough across narrow and wide window sizes plus layout state unit tests"
+exceptions: "Simple single-pane utilities or dialogs may use plain h_flex() / v_flex() containers"

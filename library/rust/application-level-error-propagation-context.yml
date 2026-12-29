@@ -1,0 +1,11 @@
+id: "rust/application-level-error-propagation-context"
+capability: "Application-Level Error Propagation & Context"
+status: "Recommended"
+approved_package_or_implementation: "anyhow (1.x) for CLI/app error propagation; alternative: eyre / color-eyre for rich terminal diagnostics"
+reference_example: "artifacts/error-handling-pattern.md"
+rules:
+  - "Use anyhow::Result in binaries, CLIs, and top-level orchestration layers that report errors rather than branching on every variant."
+  - "Attach domain context with .with_context(|| ...) at I/O, DB, and subprocess boundaries."
+  - "Prefer color-eyre over anyhow only when rich interactive terminal error reports justify the extra dependency weight."
+verification: "cargo test and inspection of error messages on failure paths"
+exceptions: "Public library crates should expose typed errors rather than anyhow::Error in their public API"

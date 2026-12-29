@@ -1,0 +1,10 @@
+id: "ui-foundations/five-state-ui-coverage"
+capability: "Five-State UI Coverage"
+status: "Mandatory"
+approved_package_or_implementation: "Explicit Loading, Empty, Partial, Error (with recovery), and Success states on every data-driven view"
+reference_example: "artifacts/ui-verification-protocol.md"
+rules:
+  - "Never leave a data-driven panel blank during loading, empty results, or errors."
+  - "Translate technical errors into user-actionable messages with retry paths while logging details."
+verification: "Interactive or automated tests exercising all five states"
+exceptions: "Static purely decorative chrome without async or data-dependent state"

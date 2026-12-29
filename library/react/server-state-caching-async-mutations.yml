@@ -1,0 +1,10 @@
+id: "react/server-state-caching-async-mutations"
+capability: "Server State, Caching & Async Mutations"
+status: "Recommended"
+approved_package_or_implementation: "@tanstack/react-query (TanStack Query); alternative: SWR for minimal read-heavy apps"
+reference_example: "artifacts/component-and-server-state-pattern.md"
+rules:
+  - "Use TanStack Query for all backend data fetching, caching, background refetching, and mutation invalidation."
+  - "Do not hand-roll useEffect + fetch + loading/error booleans for server resources."
+verification: "Component tests covering loading, empty, error+retry, and populated states"
+exceptions: "Purely static or local-only apps with no remote API calls"

@@ -1,0 +1,9 @@
+id: "vue3/testing"
+capability: "Testing"
+status: "Recommended"
+approved_package_or_implementation: "Project scripts, Vitest, Vue Test Utils and Playwright where available"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Exercise transitions in components and critical browser flows."
+verification: "Exercise transitions in components and critical browser flows."
+exceptions: "Follow the project contract."

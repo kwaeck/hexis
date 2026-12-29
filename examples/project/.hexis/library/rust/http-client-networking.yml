@@ -1,0 +1,10 @@
+id: "rust/http-client-networking"
+capability: "HTTP Client & Networking"
+status: "Mandatory"
+approved_package_or_implementation: "reqwest (rustls-tls only, explicit connect and request timeouts)"
+reference_example: "Shared reqwest::Client built once at startup with rustls-tls and no default-features"
+rules:
+  - "Disable default features and enable rustls-tls explicitly; do not link OpenSSL."
+  - "Set explicit connect_timeout and timeout on every client instance."
+verification: "Integration test against a local mock HTTP server verifying timeout behavior"
+exceptions: "None without security review"

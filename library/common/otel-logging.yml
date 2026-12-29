@@ -1,0 +1,11 @@
+id: "common/otel-logging"
+capability: "Distributed Tracing & Telemetry"
+status: "Recommended"
+approved_package_or_implementation: "OpenTelemetry (OTLP export) paired with tracing (Rust) or structlog (Python)"
+reference_example: "Propagate W3C traceparent headers across HTTP and messaging boundaries"
+rules:
+  - "Emit structured JSON logs in production and human-readable console logs in local development."
+  - "Redact authorization headers, tokens, passwords, and PII before log or span export."
+  - "Configure OTLP export via standard OTEL_* environment variables without hardcoding collector URLs."
+verification: "Unit tests asserting secret redaction and trace context propagation"
+exceptions: "Short-lived standalone CLI scripts may log directly to stderr"

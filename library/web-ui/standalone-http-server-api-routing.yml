@@ -1,0 +1,11 @@
+id: "web-ui/standalone-http-server-api-routing"
+capability: "Standalone HTTP Server & API Routing (only for Node servers)"
+status: "Recommended"
+approved_package_or_implementation: "Hono (with @hono/node-server) or Fastify; alternative: built-in node:http for tiny zero-dependency tools"
+reference_example: "artifacts/standalone-node-ui-pattern.md"
+rules:
+  - "Serve the static UI and local JSON/HTML API from the same origin to avoid unnecessary CORS complexity."
+  - "Prefer Hono for lightweight Web-Standard Request/Response ergonomics, or Fastify for mature plugin/schema ecosystems."
+  - "Bind local-only standalone tools to 127.0.0.1 by default."
+verification: "HTTP integration tests and graceful SIGINT/SIGTERM shutdown check"
+exceptions: "Static-only client apps with no local backend need only Vite build output"

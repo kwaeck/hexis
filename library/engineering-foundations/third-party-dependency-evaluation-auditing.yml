@@ -1,0 +1,11 @@
+id: "engineering-foundations/third-party-dependency-evaluation-auditing"
+capability: "Third-Party Dependency Evaluation & Auditing"
+status: "Recommended"
+approved_package_or_implementation: "Structured build-vs-buy evaluation + ecosystem vulnerability/license audit"
+reference_example: "artifacts/dependency-evaluation-checklist.md"
+rules:
+  - "Check standard library and existing project dependencies before introducing a new package."
+  - "Verify maintenance health, license compatibility, transitive footprint, and exit cost before adoption."
+  - "Isolate high-churn or vendor-specific dependencies behind a narrow internal boundary."
+verification: "Automated lockfile/advisory audit in CI plus PR review of manifest diffs"
+exceptions: "Throwaway prototypes explicitly isolated from production manifests"

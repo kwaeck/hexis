@@ -1,0 +1,10 @@
+id: "web-ui/safe-client-side-rendering"
+capability: "Safe Client-Side Rendering"
+status: "Context-dependent"
+approved_package_or_implementation: "Typed DOM helpers (document.createElement + textContent) or lit-html / Preact (lightweight reactive rendering) or HTMX (server-rendered partials)"
+reference_example: "artifacts/standalone-node-ui-pattern.md"
+rules:
+  - "Never interpolate untrusted data into innerHTML."
+  - "Adopt lit-html or HTMX when manual DOM diffing becomes repetitive; upgrade to vue3-ui if full SPA state management is needed."
+verification: "XSS escaping tests with special HTML characters (<script>, quotes, ampersands)"
+exceptions: "Sanitized Markdown previews must pass through a strict sanitizer (e.g., DOMPurify) before DOM insertion"

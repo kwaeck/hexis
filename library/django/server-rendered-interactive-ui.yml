@@ -1,0 +1,10 @@
+id: "django/server-rendered-interactive-ui"
+capability: "Server-Rendered Interactive UI (No Heavy SPA)"
+status: "Context-dependent"
+approved_package_or_implementation: "Django Templates + django-htmx + HTMX (optional Alpine.js for tiny local UI toggles)"
+reference_example: "Render HTML partials on HX-Request with standard Django Forms and CSRF headers"
+rules:
+  - "Use Django Templates + HTMX when rich interactivity is needed without maintaining a separate SPA codebase."
+  - "Always include CSRF tokens on non-GET HTMX requests (hx-headers or django-htmx middleware)."
+verification: "View tests asserting both full-page and HX-Request partial responses"
+exceptions: "Projects with a dedicated Vue/Node/GPUI frontend should keep Django as a clean API backend"

@@ -1,0 +1,10 @@
+id: "fastapi/structured-logging-tracing"
+capability: "Structured Logging & Tracing"
+status: "Recommended"
+approved_package_or_implementation: "structlog (JSON in production, console in dev) + OpenTelemetry (opentelemetry-instrumentation-fastapi) when distributed tracing is needed"
+reference_example: "Bind request_id via contextvars middleware; emit structured key-value events"
+rules:
+  - "Emit structured logs with request correlation IDs and latency metrics; never log Authorization headers or secrets."
+  - "Add OpenTelemetry only when exporting to a real tracing/metrics backend."
+verification: "Middleware test asserting correlation ID propagation and secret redaction"
+exceptions: "Small internal services may use stdlib logging with a JSON formatter"

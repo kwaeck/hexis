@@ -1,0 +1,10 @@
+id: "gpui/native-window-chrome-decorations"
+capability: "Native Window Chrome & Decorations"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::{TitleBar, WindowBorder, window_border, window_paddings} + gpui::WindowOptions"
+reference_example: "artifacts/application-shell-and-entity-pattern.md"
+rules:
+  - "Use TitleBar and window_border() for custom titlebars so macOS traffic lights, drag regions, and Linux/Windows window controls behave natively."
+  - "Do not hardcode OS-specific titlebar padding outside TitleBar."
+verification: "Launch verification on target OS(es) checking drag, resize, minimize/maximize, and close behavior"
+exceptions: "Applications that intentionally use standard OS server-side window decorations"

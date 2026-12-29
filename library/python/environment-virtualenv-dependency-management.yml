@@ -1,0 +1,10 @@
+id: "python/environment-virtualenv-dependency-management"
+capability: "Environment, Virtualenv & Dependency Management"
+status: "Recommended"
+approved_package_or_implementation: "uv (pyproject.toml + uv.lock); alternatives: Poetry or Hatch when already standardized"
+reference_example: "uv sync --frozen && uv run pytest"
+rules:
+  - "Always isolate dependencies in a project-local .venv managed by uv (respect PEP 668)."
+  - "Commit uv.lock for deployable applications and services."
+verification: "uv lock --check && uv run pytest"
+exceptions: "Existing repos standardized on Poetry/PDM should stay consistent unless migrating intentionally"

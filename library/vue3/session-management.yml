@@ -1,0 +1,9 @@
+id: "vue3/session-management"
+capability: "Session management"
+status: "Recommended"
+approved_package_or_implementation: "Project session adapter where required"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Test expiry and permissions without logging credentials."
+verification: "Test expiry and permissions without logging credentials."
+exceptions: "Follow the project contract."

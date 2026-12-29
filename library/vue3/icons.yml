@@ -1,0 +1,9 @@
+id: "vue3/icons"
+capability: "Icons"
+status: "Recommended"
+approved_package_or_implementation: "Existing icon set or labelled native controls"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Verify names for assistive technology."
+verification: "Verify names for assistive technology."
+exceptions: "Follow the project contract."

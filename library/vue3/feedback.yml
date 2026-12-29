@@ -1,0 +1,9 @@
+id: "vue3/feedback"
+capability: "Feedback"
+status: "Recommended"
+approved_package_or_implementation: "Inline messages and accessible status regions"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Keep recoverable errors visible until resolved."
+verification: "Keep recoverable errors visible until resolved."
+exceptions: "Follow the project contract."

@@ -1,0 +1,11 @@
+id: "gpui/dialogs-sheets-popovers-tooltips-notifications"
+capability: "Dialogs, Sheets, Popovers, Tooltips & Notifications"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::WindowExt (open_dialog, open_alert_dialog, open_sheet, push_notification), popover, tooltip, hover_card"
+reference_example: "artifacts/application-shell-and-entity-pattern.md"
+rules:
+  - "Use WindowExt::open_dialog / open_alert_dialog / open_sheet instead of manually layering absolute-positioned modal backdrops."
+  - "Keep dialog/sheet builder closures cheap and idempotent; create persistent entities beforehand and guard initial focus with a one-time Cell<bool>."
+  - "Use push_notification for transient feedback and inline Alert for persistent contextual errors."
+verification: "Interactive test opening, focusing, submitting, and dismissing dialogs/sheets with Escape and keyboard navigation"
+exceptions: "Custom floating tool palettes that must remain non-modal over a canvas"

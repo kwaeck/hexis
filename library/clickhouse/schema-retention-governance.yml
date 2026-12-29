@@ -1,0 +1,10 @@
+id: "clickhouse/schema-retention-governance"
+capability: "Schema & Retention Governance"
+status: "Recommended"
+approved_package_or_implementation: "Versioned SQL migrations (dbmate, golang-migrate, or Alembic/custom runner) with explicit MergeTree ORDER BY, PARTITION BY, and TTL"
+reference_example: "artifacts/README.md"
+rules:
+  - "Keep PARTITION BY coarse (monthly/daily) and put low-cardinality filter columns first in ORDER BY."
+  - "Define retention TTL rules explicitly on high-volume event/telemetry tables."
+verification: "Apply migrations cleanly to a fresh ClickHouse container and run EXPLAIN indexes = 1 on key queries"
+exceptions: "None"

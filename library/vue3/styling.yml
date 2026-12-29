@@ -1,0 +1,9 @@
+id: "vue3/styling"
+capability: "Styling"
+status: "Recommended"
+approved_package_or_implementation: "Existing design tokens and scoped CSS or SCSS"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Test zoom, focus and breakpoints."
+verification: "Test zoom, focus and breakpoints."
+exceptions: "Follow the project contract."

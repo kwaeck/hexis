@@ -1,0 +1,10 @@
+id: "kafka/schema-governance-serialization"
+capability: "Schema Governance & Serialization"
+status: "Recommended"
+approved_package_or_implementation: "Protobuf or Avro with Schema Registry (or strict versioned JSON Schema + Pydantic/Serde DTOs)"
+reference_example: "artifacts/README.md"
+rules:
+  - "Enforce backward compatibility (additive optional fields, never rename/retype existing fields in place)."
+  - "Include event_id, event_type, occurred_at (UTC), and schema_version in headers or envelope."
+verification: "Backward-compatibility fixture tests deserializing historical event payloads"
+exceptions: "Internal single-team ephemeral topics may use versioned JSON + strict DTO validation"

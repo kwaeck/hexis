@@ -1,0 +1,10 @@
+id: "web-ui/linting-formatting-type-checking"
+capability: "Linting, Formatting & Type Checking"
+status: "Recommended"
+approved_package_or_implementation: "Biome (fast all-in-one lint + format) or ESLint + Prettier + tsc --noEmit"
+reference_example: "tsc --noEmit && biome check ."
+rules:
+  - "Enforce strict TypeScript compilation, linting, and formatting in CI."
+  - "Do not disable lint or type checks with blanket @ts-ignore or eslint-disable comments."
+verification: "tsc --noEmit && biome check . (or eslint + prettier)"
+exceptions: "None"

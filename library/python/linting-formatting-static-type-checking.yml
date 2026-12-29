@@ -1,0 +1,10 @@
+id: "python/linting-formatting-static-type-checking"
+capability: "Linting, Formatting & Static Type Checking"
+status: "Recommended"
+approved_package_or_implementation: "ruff (format + lint) + mypy or pyright"
+reference_example: "uv run ruff format --check && uv run ruff check && uv run mypy src tests"
+rules:
+  - "Configure Ruff and mypy/pyright in pyproject.toml and enforce in CI."
+  - "Use targeted # type: ignore[code] with rationale instead of blanket ignores."
+verification: "ruff format --check && ruff check && mypy src"
+exceptions: "None"

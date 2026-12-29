@@ -1,0 +1,20 @@
+checks:
+  - id: "web-ui/no-raw-html-injection"
+    profiles: ["web-ui", "vue3", "react"]
+    severity: "error"
+    hexis_rule: "web-ui.doc-web-security-fundamentals-xss-csrf-csp"
+    kind: "regex"
+    globs: ["*.ts", "*.tsx", "*.js", "*.jsx", "*.vue"]
+    pattern: "(\\.innerHTML\\s*=|\\.outerHTML\\s*=|insertAdjacentHTML\\s*\\(|dangerouslySetInnerHTML|\\bv-html\\s*=)"
+    message: "Raw HTML injection sink detected; risk of XSS."
+    remediation: "Use textContent, DOM APIs, or auto-escaped template bindings; if HTML is unavoidable, sanitize with DOMPurify."
+
+  - id: "web-ui/no-token-in-localstorage"
+    profiles: ["web-ui", "vue3", "react"]
+    severity: "warning"
+    hexis_rule: "common/oidc-auth"
+    kind: "regex"
+    globs: ["*.ts", "*.tsx", "*.js", "*.jsx", "*.vue"]
+    pattern: "localStorage\\.setItem\\s*\\([^)]*(token|jwt|session|secret|password|auth)"
+    message: "Storing authentication tokens or secrets in localStorage exposes them to XSS."
+    remediation: "Prefer HttpOnly, Secure, SameSite cookies managed by the backend service boundary."

@@ -1,0 +1,9 @@
+id: "vue3/validation"
+capability: "Validation"
+status: "Recommended"
+approved_package_or_implementation: "Existing validators or Zod"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Exercise invalid data at the service boundary."
+verification: "Exercise invalid data at the service boundary."
+exceptions: "Follow the project contract."

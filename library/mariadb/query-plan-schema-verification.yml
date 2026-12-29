@@ -1,0 +1,10 @@
+id: "mariadb/query-plan-schema-verification"
+capability: "Query Plan & Schema Verification"
+status: "Recommended"
+approved_package_or_implementation: "MariaDB EXPLAIN / ANALYZE + slow query log + versioned migrations"
+reference_example: "artifacts/README.md"
+rules:
+  - "Inspect EXPLAIN on new list/filter queries to confirm index usage and avoid full table scans on large tables."
+  - "Test DDL changes for locking impact (INSTANT/INPLACE vs COPY) before production rollout."
+verification: "Migration dry-run and EXPLAIN review in PRs touching large tables"
+exceptions: "Tiny lookup tables (< 1,000 rows)"

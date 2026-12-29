@@ -1,0 +1,10 @@
+id: "egui/application-shell-windowing-persistence"
+capability: "Application Shell, Windowing & Persistence"
+status: "Recommended"
+approved_package_or_implementation: "eframe (native desktop + optional WebAssembly) with persistence feature"
+reference_example: "artifacts/eframe-and-async-pattern.md"
+rules:
+  - "Use eframe as the standard desktop shell unless embedding egui into a custom wgpu/winit engine."
+  - "Keep update() fast and reactive; call ctx.request_repaint() from background threads when new data arrives."
+verification: "App launch smoke test and idle CPU/GPU check"
+exceptions: "Game engines or custom wgpu renderers may integrate egui-winit + egui-wgpu directly"

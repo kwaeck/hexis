@@ -1,0 +1,10 @@
+id: "python/data-validation-typed-configuration"
+capability: "Data Validation & Typed Configuration"
+status: "Recommended"
+approved_package_or_implementation: "pydantic (v2) + pydantic-settings; stdlib dataclasses(frozen=True, slots=True) for trusted internal value objects"
+reference_example: "BaseSettings with SecretStr for runtime configuration"
+rules:
+  - "Validate untrusted external inputs (HTTP, files, env vars) at system boundaries with Pydantic v2."
+  - "Keep internal domain value objects lightweight with frozen dataclasses when schema validation is not needed."
+verification: "Unit tests covering invalid input rejection and config defaults"
+exceptions: "Minimal zero-dependency scripts may validate with stdlib dataclasses"

@@ -1,0 +1,10 @@
+id: "rust/platform-standard-directories-temp-files"
+capability: "Platform-Standard Directories & Temp Files"
+status: "Recommended"
+approved_package_or_implementation: "directories (OS config/data/cache dirs) and tempfile (RAII temporary files/dirs)"
+reference_example: "directories::ProjectDirs::from(...) and tempfile::TempDir::new()"
+rules:
+  - "Use directories rather than hardcoding ~/.config or platform-specific paths."
+  - "Use tempfile for atomic write-and-rename patterns and isolated test directories so temporary files are always cleaned up."
+verification: "Cross-platform path unit tests and test cleanup checks"
+exceptions: "Explicit user-supplied paths via CLI flags or environment variables override defaults"

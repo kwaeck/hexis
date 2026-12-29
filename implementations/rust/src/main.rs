@@ -1,0 +1,773 @@
+//! Standalone Hexis LLM instruction extractor (Schema 3).
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::env;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+const MAX_BYTES: u64 = 512 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reference {
+    schema: u8,
+    #[serde(default)]
+    files: BTreeMap<String, String>,
+    #[serde(default)]
+    library: BTreeMap<String, RawLibraryEntry>,
+    version: String,
+    profiles: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Layer {
+    version: Option<String>,
+    profiles: Option<Vec<String>>,
+    library: Option<Vec<String>>,
+    rules: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Manifest {
+    version: String,
+    #[serde(default)]
+    layers: Vec<ManifestLayer>,
+    #[serde(default)]
+    bundles: Vec<ManifestBundleRef>,
+}
+
+#[derive(Deserialize)]
+struct ManifestLayer {
+    id: String,
+    #[serde(default = "default_order")]
+    order: i32,
+}
+
+fn default_order() -> i32 {
+    99
+}
+
+#[derive(Deserialize)]
+struct ManifestBundleRef {
+    id: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct BundleMeta {
+    id: String,
+    #[serde(default)]
+    layer: String,
+    #[serde(default)]
+    requires: Vec<String>,
+    #[serde(default)]
+    conflicts_with: Vec<String>,
+    #[serde(default)]
+    compatible_languages: Vec<String>,
+}
+
+struct BundleEntry {
+    meta: BundleMeta,
+    manifest_index: usize,
+    layer_order: i32,
+}
+
+struct Registry {
+    bundles: BTreeMap<String, BundleEntry>,
+}
+
+#[derive(Clone, Deserialize)]
+struct RawLibraryEntry {
+    #[serde(default)]
+    capability: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    approved_package_or_implementation: String,
+    #[serde(default)]
+    reference_example: String,
+    #[serde(default)]
+    rules: Vec<String>,
+    #[serde(default)]
+    verification: String,
+    #[serde(default)]
+    exceptions: String,
+}
+
+#[derive(Clone, Serialize)]
+struct LibraryEntry {
+    id: String,
+    source: String,
+    capability: String,
+    status: String,
+    approved_package_or_implementation: String,
+    reference_example: String,
+    rules: Vec<String>,
+    verification: String,
+    exceptions: String,
+}
+
+#[derive(Serialize)]
+struct OrderedRule {
+    key: String,
+    short_key: String,
+    source: String,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct DropInFile {
+    name: String,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct ExtractedDoc {
+    version: String,
+    profiles: Vec<String>,
+    rules: Vec<OrderedRule>,
+    local_guidance: Vec<DropInFile>,
+    library: Vec<LibraryEntry>,
+    local_artifacts: Vec<DropInFile>,
+}
+
+fn valid_ident(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 80
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn valid_lib_id(s: &str) -> bool {
+    s.split_once('/')
+        .is_some_and(|(g, slug)| valid_ident(g) && valid_ident(slug))
+}
+
+fn valid_selector(s: &str) -> bool {
+    let pat = s.strip_prefix('!').unwrap_or(s);
+    pat.split_once('/')
+        .is_some_and(|(g, slug)| valid_ident(g) && (slug == "*" || valid_ident(slug)))
+}
+
+fn valid_version(v: &str) -> bool {
+    let parts: Vec<_> = v.split('.').collect();
+    if parts.len() != 3 {
+        return false;
+    }
+    parts
+        .iter()
+        .all(|p| p.parse::<u32>().is_ok_and(|n| n.to_string() == *p))
+}
+
+fn read_bounded(path: &Path) -> Result<String, String> {
+    let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut buf = Vec::new();
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if buf.len() as u64 > MAX_BYTES {
+        return Err(format!("File exceeds {MAX_BYTES} bytes: {}", path.display()));
+    }
+    String::from_utf8(buf).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn normalize_entry(id: String, raw: RawLibraryEntry, source: &str) -> LibraryEntry {
+    LibraryEntry {
+        id,
+        source: source.to_string(),
+        capability: raw.capability,
+        status: raw.status,
+        approved_package_or_implementation: raw.approved_package_or_implementation,
+        reference_example: raw.reference_example,
+        rules: raw.rules,
+        verification: raw.verification,
+        exceptions: raw.exceptions,
+    }
+}
+
+fn load_reference(path: &Path) -> Result<Reference, String> {
+    let raw = read_bounded(path)?;
+    let r: Reference = serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
+    if r.schema != 3 || !valid_version(&r.version) {
+        return Err(format!(
+            "Unsupported Hexis schema {} or version {:?} (expected schema 3)",
+            r.schema, r.version
+        ));
+    }
+    if r.files.is_empty() || !r.profiles.contains_key("general") {
+        return Err("Reference missing required files or 'general' profile".into());
+    }
+    for (p, rules) in &r.profiles {
+        if !valid_ident(p) || rules.is_empty() {
+            return Err(format!("Invalid or empty profile {p:?}"));
+        }
+        for (k, v) in rules {
+            if !valid_ident(k) || v.trim().is_empty() {
+                return Err(format!("Invalid or empty rule {p}.{k}"));
+            }
+        }
+    }
+    for lib_id in r.library.keys() {
+        if !valid_lib_id(lib_id) {
+            return Err(format!("Invalid library id in reference: {lib_id:?}"));
+        }
+    }
+    Ok(r)
+}
+
+fn load_registry(r: &Reference) -> Result<Registry, String> {
+    let manifest_raw = r
+        .files
+        .get("manifest.yml")
+        .ok_or("Missing manifest.yml in Hexis reference")?;
+    let manifest: Manifest =
+        serde_yaml_ng::from_str(manifest_raw).map_err(|e| format!("manifest.yml: {e}"))?;
+    if manifest.version != r.version {
+        return Err("Manifest version does not match reference version".into());
+    }
+    let layer_order: BTreeMap<String, i32> = manifest
+        .layers
+        .into_iter()
+        .map(|l| (l.id, l.order))
+        .collect();
+    let mut bundles = BTreeMap::new();
+    for (idx, b) in manifest.bundles.into_iter().enumerate() {
+        if !valid_ident(&b.id) {
+            return Err(format!("Invalid bundle id {:?}", b.id));
+        }
+        let meta_key = format!("{}/bundle.yml", b.path);
+        let meta_raw = r
+            .files
+            .get(&meta_key)
+            .ok_or_else(|| format!("Missing {meta_key}"))?;
+        let meta: BundleMeta =
+            serde_yaml_ng::from_str(meta_raw).map_err(|e| format!("{meta_key}: {e}"))?;
+        if meta.id != b.id {
+            return Err(format!("Mismatched bundle id {:?}", b.id));
+        }
+        let order = layer_order.get(&meta.layer).copied().unwrap_or(99);
+        bundles.insert(
+            b.id,
+            BundleEntry {
+                meta,
+                manifest_index: idx,
+                layer_order: order,
+            },
+        );
+    }
+    Ok(Registry { bundles })
+}
+
+fn load_layer(path: Option<&Path>) -> Result<Layer, String> {
+    let Some(p) = path else {
+        return Ok(Layer::default());
+    };
+    if !p.exists() {
+        return Ok(Layer::default());
+    }
+    let raw = read_bounded(p)?;
+    serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+fn resolve_bundles(reg: &Registry, profiles: &[String]) -> Result<Vec<String>, String> {
+    let mut selected = BTreeSet::new();
+    let mut queue = Vec::new();
+    for pid in profiles {
+        let target = if pid == "general" {
+            "engineering-foundations"
+        } else {
+            pid.as_str()
+        };
+        if reg.bundles.contains_key(target) {
+            queue.push(target.to_string());
+        }
+    }
+
+    while let Some(bid) = queue.pop() {
+        if !selected.insert(bid.clone()) {
+            continue;
+        }
+        let entry = &reg.bundles[&bid];
+        for req in &entry.meta.requires {
+            if !reg.bundles.contains_key(req) {
+                return Err(format!("Bundle {bid:?} requires unknown bundle {req:?}"));
+            }
+            if !selected.contains(req) {
+                queue.push(req.clone());
+            }
+        }
+    }
+
+    let mut ordered_bundles: Vec<String> = selected.into_iter().collect();
+    ordered_bundles.sort_by_key(|bid| {
+        let e = &reg.bundles[bid];
+        (e.layer_order, e.manifest_index)
+    });
+
+    let mut resolved = profiles.to_vec();
+    for bid in ordered_bundles {
+        if !resolved.contains(&bid) {
+            resolved.push(bid);
+        }
+    }
+
+    let active_bundles: Vec<&String> = resolved
+        .iter()
+        .filter(|id| reg.bundles.contains_key(*id))
+        .collect();
+    let active_set: BTreeSet<&str> = active_bundles.iter().map(|s| s.as_str()).collect();
+
+    for bid in &active_bundles {
+        let meta = &reg.bundles[*bid].meta;
+        for conflict in &meta.conflicts_with {
+            if active_set.contains(conflict.as_str()) {
+                return Err(format!("Conflicting bundles selected: {bid} and {conflict}"));
+            }
+        }
+    }
+
+    let active_languages: BTreeSet<&str> = active_bundles
+        .iter()
+        .filter(|id| reg.bundles[**id].meta.layer == "language")
+        .map(|id| id.as_str())
+        .collect();
+
+    for bid in &active_bundles {
+        let compat = &reg.bundles[*bid].meta.compatible_languages;
+        if !compat.is_empty()
+            && !compat.iter().any(|l| l == "any")
+            && !compat.iter().any(|l| active_languages.contains(l.as_str()))
+        {
+            return Err(format!(
+                "Bundle {bid:?} requires one of languages {compat:?}, but active languages are {active_languages:?}"
+            ));
+        }
+    }
+
+    Ok(resolved)
+}
+
+fn overlay_library_dir(
+    pool: &mut BTreeMap<String, LibraryEntry>,
+    lib_dir: &Path,
+    source: &str,
+) -> Result<(), String> {
+    if !lib_dir.is_dir() {
+        return Ok(());
+    }
+    let mut group_dirs: Vec<PathBuf> = fs::read_dir(lib_dir)
+        .map_err(|e| format!("{}: {e}", lib_dir.display()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("{}: {e}", lib_dir.display()))?
+        .into_iter()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    group_dirs.sort();
+
+    for group_dir in group_dirs {
+        let group = group_dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| format!("Invalid group directory: {}", group_dir.display()))?;
+        if !valid_ident(group) {
+            return Err(format!("Invalid library group {group:?}"));
+        }
+        let mut files: Vec<PathBuf> = fs::read_dir(&group_dir)
+            .map_err(|e| format!("{}: {e}", group_dir.display()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("{}: {e}", group_dir.display()))?
+            .into_iter()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        files.sort();
+
+        for path in files {
+            let ext = path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if ext != "yml" && ext != "yaml" {
+                continue;
+            }
+            let slug = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or_else(|| format!("Invalid library filename: {}", path.display()))?;
+            if !valid_ident(slug) {
+                return Err(format!("Invalid library slug {slug:?}"));
+            }
+            let entry_id = format!("{group}/{slug}");
+            let raw = read_bounded(&path)?;
+            let parsed: RawLibraryEntry =
+                serde_yaml_ng::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
+            pool.insert(entry_id.clone(), normalize_entry(entry_id, parsed, source));
+        }
+    }
+    Ok(())
+}
+
+fn select_library(
+    pool: &BTreeMap<String, LibraryEntry>,
+    selectors: &[String],
+) -> Result<Vec<LibraryEntry>, String> {
+    let mut selected_ids: Vec<String> = Vec::new();
+    for selector in selectors {
+        if !valid_selector(selector) {
+            return Err(format!("Invalid library selector: {selector:?}"));
+        }
+        let (exclude, pattern) = match selector.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, selector.as_str()),
+        };
+        let (group, slug) = pattern.split_once('/').unwrap();
+        if exclude {
+            if slug == "*" {
+                let prefix = format!("{group}/");
+                selected_ids.retain(|sid| !sid.starts_with(&prefix));
+            } else {
+                selected_ids.retain(|sid| sid != pattern);
+            }
+        } else if slug == "*" {
+            let prefix = format!("{group}/");
+            for lib_id in pool.keys() {
+                if lib_id.starts_with(&prefix) && !selected_ids.contains(lib_id) {
+                    selected_ids.push(lib_id.clone());
+                }
+            }
+        } else {
+            if !pool.contains_key(pattern) {
+                return Err(format!("Unknown library entry: {pattern:?}"));
+            }
+            if !selected_ids.iter().any(|sid| sid == pattern) {
+                selected_ids.push(pattern.to_string());
+            }
+        }
+    }
+    Ok(selected_ids
+        .into_iter()
+        .map(|id| pool[&id].clone())
+        .collect())
+}
+
+fn collect_dropins(dirs: &[PathBuf], exts: &[&str]) -> Result<Vec<(String, PathBuf)>, String> {
+    let mut found = Vec::new();
+    for dir in dirs {
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut entries: Vec<(String, PathBuf)> = Vec::new();
+        for item in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+            let item = item.map_err(|e| format!("{}: {e}", dir.display()))?;
+            let path = item.path();
+            if path.is_file() {
+                let ext = path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| format!(".{}", s.to_ascii_lowercase()))
+                    .unwrap_or_default();
+                if exts.iter().any(|wanted| *wanted == ext) {
+                    let name = item.file_name().to_string_lossy().into_owned();
+                    entries.push((name, path));
+                }
+            }
+        }
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        found.extend(entries);
+    }
+    Ok(found)
+}
+
+fn extract(
+    reference_path: &Path,
+    project_dir: &Path,
+    user_config_path: Option<&Path>,
+) -> Result<ExtractedDoc, String> {
+    let r = load_reference(reference_path)?;
+    let user_layer = load_layer(user_config_path)?;
+    let project_layer_path = project_dir.join(".hexis.json");
+    let project_layer = load_layer(Some(&project_layer_path))?;
+
+    let pinned = project_layer
+        .version
+        .as_deref()
+        .or(user_layer.version.as_deref());
+    if let Some(v) = pinned {
+        if v != r.version {
+            return Err(format!(
+                "Pinned Hexis version {v} does not match reference {}",
+                r.version
+            ));
+        }
+    }
+
+    let raw_profiles = project_layer
+        .profiles
+        .or(user_layer.profiles)
+        .unwrap_or_else(|| vec!["general".into()]);
+    if raw_profiles.is_empty() {
+        return Err("Choose at least one Hexis profile".into());
+    }
+    let unique: BTreeSet<&String> = raw_profiles.iter().collect();
+    if unique.len() != raw_profiles.len() {
+        return Err("Duplicate profile in selection".into());
+    }
+
+    let registry = load_registry(&r)?;
+    let profiles = resolve_bundles(&registry, &raw_profiles)?;
+
+    let mut rules: BTreeMap<String, (String, &'static str)> = BTreeMap::new();
+    for profile in &profiles {
+        let map = r
+            .profiles
+            .get(profile)
+            .ok_or_else(|| format!("Unknown Hexis profile: {profile}"))?;
+        for (k, v) in map {
+            rules.insert(format!("{profile}.{k}"), (v.clone(), "reference"));
+        }
+    }
+
+    for (source, overrides) in [("user", user_layer.rules), ("project", project_layer.rules)] {
+        for (k, v) in overrides {
+            if source == "user"
+                && k.split_once('.')
+                    .is_some_and(|(p, _)| !profiles.iter().any(|s| s == p))
+            {
+                continue;
+            }
+            if !rules.contains_key(&k) || v.trim().is_empty() {
+                return Err(format!("Unknown or empty Hexis override: {k}"));
+            }
+            rules.insert(k, (v, source));
+        }
+    }
+
+    let mut ordered_rules = Vec::new();
+    for profile in &profiles {
+        let mut keys: Vec<&String> = r.profiles[profile].keys().collect();
+        if let Some((_, md)) = r
+            .files
+            .iter()
+            .find(|(p, _)| p.ends_with(&format!("/{profile}/development-guidance.md")))
+        {
+            keys.sort_by_key(|k| md.find(&r.profiles[profile][*k]).unwrap_or(usize::MAX));
+        }
+        for k in keys {
+            let full_key = format!("{profile}.{k}");
+            let (text, source) = &rules[&full_key];
+            ordered_rules.push(OrderedRule {
+                key: full_key,
+                short_key: k.clone(),
+                source: (*source).to_string(),
+                text: text.clone(),
+            });
+        }
+    }
+
+    let user_ext_dir = user_config_path.and_then(|p| p.parent().map(Path::to_path_buf));
+    let project_ext_dir = project_dir.join(".hexis");
+
+    // 1. Unified software library (reference -> user overlay -> project overlay)
+    let mut pool: BTreeMap<String, LibraryEntry> = r
+        .library
+        .into_iter()
+        .map(|(id, raw)| (id.clone(), normalize_entry(id, raw, "reference")))
+        .collect();
+    if let Some(u) = &user_ext_dir {
+        overlay_library_dir(&mut pool, &u.join("library"), "user")?;
+    }
+    overlay_library_dir(&mut pool, &project_ext_dir.join("library"), "project")?;
+
+    let library_selectors = project_layer
+        .library
+        .or(user_layer.library)
+        .unwrap_or_default();
+    let library = select_library(&pool, &library_selectors)?;
+
+    // 2. Local development-guidance.d/*.md
+    let mut guidance_dirs = Vec::new();
+    if let Some(u) = &user_ext_dir {
+        guidance_dirs.push(u.join("development-guidance.d"));
+    }
+    guidance_dirs.push(project_ext_dir.join("development-guidance.d"));
+    let mut local_guidance = Vec::new();
+    for (name, p) in collect_dropins(&guidance_dirs, &[".md"])? {
+        local_guidance.push(DropInFile {
+            name,
+            text: read_bounded(&p)?.trim().to_string(),
+        });
+    }
+
+    // 3. Local artifacts.d/*
+    let mut artifact_dirs = Vec::new();
+    if let Some(u) = &user_ext_dir {
+        artifact_dirs.push(u.join("artifacts.d"));
+    }
+    artifact_dirs.push(project_ext_dir.join("artifacts.d"));
+    let mut local_artifacts = Vec::new();
+    for (name, p) in collect_dropins(&artifact_dirs, &[".md", ".yml", ".yaml", ".txt"])? {
+        local_artifacts.push(DropInFile {
+            name,
+            text: read_bounded(&p)?.trim().to_string(),
+        });
+    }
+
+    Ok(ExtractedDoc {
+        version: r.version,
+        profiles,
+        rules: ordered_rules,
+        local_guidance,
+        library,
+        local_artifacts,
+    })
+}
+
+fn render_markdown(doc: &ExtractedDoc) -> String {
+    let mut out = format!("## Hexis {} · {}\n\n", doc.version, doc.profiles.join(", "));
+    for rule in &doc.rules {
+        if rule.short_key.starts_with("doc-") {
+            out.push_str(&format!(
+                "\n<!-- {} ({}) -->\n{}\n",
+                rule.key, rule.source, rule.text
+            ));
+        } else {
+            out.push_str(&format!(
+                "- **{}** ({}) — {}\n",
+                rule.key, rule.source, rule.text
+            ));
+        }
+    }
+
+    if !doc.local_guidance.is_empty() {
+        out.push_str("\n### Local development guidance\n");
+        for item in &doc.local_guidance {
+            out.push_str(&format!(
+                "\n<!-- local:development-guidance.d/{} -->\n{}\n",
+                item.name, item.text
+            ));
+        }
+    }
+
+    if !doc.library.is_empty() {
+        out.push_str("\n### Software library\n\n");
+        for entry in &doc.library {
+            out.push_str(&format!(
+                "- **{}** ({}) · {} ({}) — {}\n",
+                entry.id,
+                entry.source,
+                entry.capability,
+                entry.status,
+                entry.approved_package_or_implementation
+            ));
+            for rule_text in &entry.rules {
+                out.push_str(&format!("  - {rule_text}\n"));
+            }
+        }
+    }
+
+    if !doc.local_artifacts.is_empty() {
+        out.push_str("\n### Local artifacts\n");
+        for item in &doc.local_artifacts {
+            out.push_str(&format!(
+                "\n<!-- local:artifacts.d/{} -->\n{}\n",
+                item.name, item.text
+            ));
+        }
+    }
+
+    out
+}
+
+fn default_user_config() -> Option<PathBuf> {
+    let base = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    let candidate = base.join("hexis/hexis.json");
+    candidate.exists().then_some(candidate)
+}
+
+fn print_usage() {
+    eprintln!(
+        "Usage: hexis-extract [--reference <path>] [--project <dir>] [--user-config <path>] [--no-user-config] [--format markdown|json] [--output <path>]"
+    );
+}
+
+fn run() -> Result<(), String> {
+    let mut reference = PathBuf::from("hexis.json");
+    let mut project = PathBuf::from(".");
+    let mut user_config: Option<PathBuf> = None;
+    let mut no_user_config = false;
+    let mut format = "markdown".to_string();
+    let mut output: Option<PathBuf> = None;
+
+    let mut args = env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--reference" => {
+                reference = PathBuf::from(args.next().ok_or("Missing value for --reference")?);
+            }
+            "--project" => {
+                project = PathBuf::from(args.next().ok_or("Missing value for --project")?);
+            }
+            "--user-config" => {
+                user_config = Some(PathBuf::from(
+                    args.next().ok_or("Missing value for --user-config")?,
+                ));
+            }
+            "--no-user-config" => no_user_config = true,
+            "--format" => {
+                format = args.next().ok_or("Missing value for --format")?;
+                if format != "markdown" && format != "json" {
+                    return Err(format!("Unsupported format: {format}"));
+                }
+            }
+            "--output" => {
+                output = Some(PathBuf::from(args.next().ok_or("Missing value for --output")?));
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return Ok(());
+            }
+            other => return Err(format!("Unknown argument: {other}")),
+        }
+    }
+
+    let resolved_user = if no_user_config {
+        None
+    } else {
+        user_config.or_else(default_user_config)
+    };
+
+    let doc = extract(&reference, &project, resolved_user.as_deref())?;
+    let rendered = if format == "json" {
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?
+        )
+    } else {
+        render_markdown(&doc)
+    };
+
+    if let Some(path) = output {
+        fs::write(&path, rendered).map_err(|e| format!("{}: {e}", path.display()))?;
+    } else {
+        print!("{rendered}");
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("error: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,11 @@
+id: "gpui/navigation-tabs-sidebars-command-palette"
+capability: "Navigation, Tabs, Sidebars & Command Palette"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::{sidebar, tab, breadcrumb, command, menu, native_menu, toolbar}"
+reference_example: "artifacts/gpui-component-selection-map.md"
+rules:
+  - "Reuse Sidebar, Tab/TabBar, Breadcrumb, and Command (command palette) instead of building custom navigation chrome."
+  - "Use native_menu for OS menu bars and menu/popover for contextual menus."
+  - "Pair action-heavy workflows with gpui::actions! keybindings and gpui_component::kbd::Kbd shortcut hints."
+verification: "Keyboard navigation and action dispatch tests via #[gpui::test]"
+exceptions: "Domain-specific canvas or spatial navigation metaphors where standard bars do not fit"

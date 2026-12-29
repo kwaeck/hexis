@@ -1,0 +1,11 @@
+id: "rust/date-time-handling"
+capability: "Date & Time Handling"
+status: "Context-dependent"
+approved_package_or_implementation: "jiff (modern ergonomic IANA time zones and civil dates), chrono (widely adopted ecosystem standard), or time (lightweight, strict)"
+reference_example: "Store and transmit timestamps in UTC (RFC 3339); convert to local time only at presentation boundaries"
+rules:
+  - "Use std::time::Instant for monotonic durations/timeouts and SystemTime only for basic epoch timestamps."
+  - "Pick one calendar/timezone crate per workspace (jiff for modern timezone-aware workflows, chrono when ecosystem integrations require it, time for minimal footprint)."
+  - "Avoid mixing multiple date/time crates in the same workspace."
+verification: "Unit tests covering UTC serialization, leap years, and timezone boundary conversions"
+exceptions: "Code that only measures elapsed durations needs only std::time::Instant"

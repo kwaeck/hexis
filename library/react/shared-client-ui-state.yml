@@ -1,0 +1,10 @@
+id: "react/shared-client-ui-state"
+capability: "Shared Client UI State"
+status: "Context-dependent"
+approved_package_or_implementation: "React useState/useReducer + Context (local & low-frequency) or zustand (cross-tree client UI state)"
+reference_example: "Keep server data in TanStack Query; use Zustand only for shared client-only state"
+rules:
+  - "Prefer local state or URL search params before introducing a global store."
+  - "Never duplicate server cache inside Zustand or Redux."
+verification: "Unit tests on store actions and selectors"
+exceptions: "Large legacy apps already standardized on Redux Toolkit"

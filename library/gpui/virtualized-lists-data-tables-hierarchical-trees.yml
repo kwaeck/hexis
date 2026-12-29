@@ -1,0 +1,11 @@
+id: "gpui/virtualized-lists-data-tables-hierarchical-trees"
+capability: "Virtualized Lists, Data Tables & Hierarchical Trees"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::{virtual_list (v_virtual_list, h_virtual_list, VirtualListScrollHandle), table (Table, TableState, TableDelegate), list, searchable_list, tree} and gpui::uniform_list"
+reference_example: "artifacts/gpui-component-selection-map.md"
+rules:
+  - "Virtualize any list, log viewer, or table that can grow beyond a few dozen items."
+  - "Use gpui::uniform_list or gpui_component::list for fixed-height rows, v_virtual_list for variable-height rows, and Table/TableDelegate for multi-column grids."
+  - "Persist scroll handles on the owning Entity so scroll position survives re-renders."
+verification: "Performance check with 10,000+ synthetic rows verifying smooth scrolling and bounded frame times"
+exceptions: "Small bounded lists (< ~30 static items) may use ScrollableElement (.overflow_y_scrollbar())"

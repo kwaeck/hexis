@@ -1,0 +1,10 @@
+id: "egui/headless-ui-testing"
+capability: "Headless UI Testing"
+status: "Recommended"
+approved_package_or_implementation: "egui_kittest (Harness for headless interaction, query, and snapshot testing)"
+reference_example: "Harness::new_ui(|ui| { ... })"
+rules:
+  - "Test widget state transitions, disabled states, and keyboard/click interactions headlessly with egui_kittest."
+  - "Keep domain logic tests in headless <app>-core."
+verification: "cargo test"
+exceptions: "Quick throwaway prototypes may rely on manual walkthroughs"

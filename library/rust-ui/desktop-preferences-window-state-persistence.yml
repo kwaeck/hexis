@@ -1,0 +1,10 @@
+id: "rust-ui/desktop-preferences-window-state-persistence"
+capability: "Desktop Preferences & Window State Persistence"
+status: "Recommended"
+approved_package_or_implementation: "directories (ProjectDirs) + serde (TOML/JSON) or toolkit persistence (e.g., eframe::Storage)"
+reference_example: "Write preferences atomically via temp file + rename in ProjectDirs::config_dir()"
+rules:
+  - "Store config, cache, and state in OS-appropriate directories rather than the current working directory."
+  - "Clamp restored window coordinates to active display bounds and fall back gracefully on corrupt config files."
+verification: "Unit tests covering missing, malformed, and out-of-bounds persisted state"
+exceptions: "Portable single-folder tools with an explicit --config flag"

@@ -1,0 +1,10 @@
+id: "fastapi/schema-validation-configuration"
+capability: "Schema Validation & Configuration"
+status: "Recommended"
+approved_package_or_implementation: "pydantic (v2) + pydantic-settings"
+reference_example: "artifacts/service-and-router-pattern.md"
+rules:
+  - "Define separate request, response, and persistence models rather than leaking ORM objects directly."
+  - "Use pydantic-settings with SecretStr for environment-driven configuration and fail fast on startup."
+verification: "Unit tests validating schema edge cases and config loading"
+exceptions: "None for FastAPI projects"

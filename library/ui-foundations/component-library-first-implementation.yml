@@ -1,0 +1,10 @@
+id: "ui-foundations/component-library-first-implementation"
+capability: "Component-Library-First Implementation"
+status: "Mandatory"
+approved_package_or_implementation: "5-step escalation: direct component -> configured -> composed -> documented local extension -> isolated custom widget"
+reference_example: "See the active UI toolkit bundle (gpui, egui, vue3, react, web-ui) for concrete component maps"
+rules:
+  - "Map UI requirements to existing toolkit/library components before writing custom widgets."
+  - "Document genuine library gaps before implementing isolated local extensions."
+verification: "Design/code review confirming reuse before custom primitives"
+exceptions: "Specialized domain canvases (e.g., node editors, CAD viewports, custom charts)"

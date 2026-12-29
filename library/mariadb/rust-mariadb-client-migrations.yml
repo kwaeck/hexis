@@ -1,0 +1,10 @@
+id: "mariadb/rust-mariadb-client-migrations"
+capability: "Rust MariaDB Client & Migrations"
+status: "Recommended"
+approved_package_or_implementation: "sqlx (mysql feature, async pool, compile-time checked queries, sqlx migrate); alternative: mysql_async or diesel (when ORM codegen is desired)"
+reference_example: "Configure MySqlPoolOptions with max_connections, acquire_timeout, and idle_timeout"
+rules:
+  - "Always use parameterized queries (sqlx::query! / .bind(...)) and bounded connection pools."
+  - "Use sqlx migrate (or an explicit SQL migration runner) for versioned schema evolution."
+verification: "Integration tests running migrations and queries against an ephemeral mariadb container"
+exceptions: "Sync CLI tools may use the mysql crate if no async runtime is present"

@@ -1,0 +1,11 @@
+id: "rust/serialization-data-formats"
+capability: "Serialization & Data Formats"
+status: "Recommended"
+approved_package_or_implementation: "serde + serde_json (JSON), toml (TOML), serde_yaml_ng or serde-saphyr (YAML), postcard or bincode (compact binary)"
+reference_example: "Derive Serialize/Deserialize on explicit DTO or boundary structs"
+rules:
+  - "Use serde as the standard serialization boundary; keep wire/file DTOs separate from internal domain structs when schemas evolve independently."
+  - "Avoid unmaintained YAML crates (e.g., archived serde_yaml); evaluate active YAML parsers for your project's spec needs."
+  - "Choose postcard/rkyv/prost only when binary size, zero-copy speed, or cross-language schema evolution (Protobuf) is a measured requirement."
+verification: "Round-trip serialization and backward-compatibility fixture tests"
+exceptions: "Simple line-oriented or custom binary protocols may be hand-parsed with nom/winnow or std"

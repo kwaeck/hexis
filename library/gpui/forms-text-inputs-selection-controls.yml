@@ -1,0 +1,11 @@
+id: "gpui/forms-text-inputs-selection-controls"
+capability: "Forms, Text Inputs & Selection Controls"
+status: "Recommended"
+approved_package_or_implementation: "gpui_component::{input (Input, InputState, Textarea, NumberInput), select, combobox, checkbox, radio, switch, slider, stepper, form, time (date_picker, time_field, calendar)}"
+reference_example: "artifacts/gpui-component-selection-map.md"
+rules:
+  - "Create InputState entities once in view initialization or before opening dialogs; never construct them inside Render::render or open_dialog builders."
+  - "Use Select / Combobox, Switch, Checkbox, Radio, and Form wrappers rather than hand-styled div toggles."
+  - "Subscribe to InputEvent / change events with retained Subscriptions."
+verification: "GPUI interaction tests covering input editing, validation state, and submission"
+exceptions: "Highly specialized domain controls (e.g., custom timeline scrubbers) isolated in their own component"

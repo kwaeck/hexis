@@ -1,0 +1,11 @@
+id: "web-ui/ui-primitives-styling-icons"
+capability: "UI Primitives, Styling & Icons"
+status: "Recommended"
+approved_package_or_implementation: "Semantic HTML (<dialog>, <details>, <form>) + CSS custom properties (tokens.css) + Lucide icons (lucide) or inline curated SVG icon sprites"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Use native browser elements (<dialog>, <details>, <button>, <form>) before pulling in heavy JS widget libraries."
+  - "Centralize colors, spacing, typography, and radii in CSS custom properties supporting light and dark themes."
+  - "Never scatter hardcoded hex colors or inline style attributes."
+verification: "Browser visual inspection in light/dark themes and narrow/wide viewports"
+exceptions: "Data-heavy tables or charts may adopt a focused library (e.g., TanStack Table or Chart.js) once justified"

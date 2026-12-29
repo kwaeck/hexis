@@ -1,0 +1,11 @@
+id: "rust/async-runtime-concurrency"
+capability: "Async Runtime & Concurrency"
+status: "Context-dependent"
+approved_package_or_implementation: "tokio (network services, async I/O); smol (lightweight/embedded async); std::thread + rayon / crossbeam-channel (CPU-bound or simple sync concurrency)"
+reference_example: "artifacts/subprocess-and-async-lifecycle.md"
+rules:
+  - "Do not pull in tokio when std::thread, rayon, or a framework's own executor (such as GPUI's background_executor) already solves the concurrency need."
+  - "When using tokio, enable only required features (not features = [\"full\"] in libraries) and isolate blocking calls in spawn_blocking."
+  - "Use rayon for data-parallel CPU workloads rather than running heavy compute on an async I/O executor."
+verification: "Integration tests verifying cancellation, timeouts, and absence of executor starvation"
+exceptions: "GUI frameworks with their own native event loop (e.g., GPUI) should integrate with the framework executor rather than competing with it"

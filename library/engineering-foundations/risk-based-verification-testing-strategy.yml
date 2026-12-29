@@ -1,0 +1,11 @@
+id: "engineering-foundations/risk-based-verification-testing-strategy"
+capability: "Risk-Based Verification & Testing Strategy"
+status: "Recommended"
+approved_package_or_implementation: "Layered unit, integration, and targeted regression tests"
+reference_example: "Pure domain unit tests + boundary integration tests + bug-reproducing regression tests"
+rules:
+  - "Test pure domain logic and invariants with fast, deterministic unit tests."
+  - "Test persistence, serialization, and external boundaries with realistic integration tests rather than brittle mocks."
+  - "Add a regression test for every non-trivial bug fix."
+verification: "Project test suite passing deterministically in CI without external network dependencies"
+exceptions: "External live-API integration tests may be opt-in and excluded from default offline runs"

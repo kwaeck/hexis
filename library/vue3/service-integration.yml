@@ -1,0 +1,9 @@
+id: "vue3/service-integration"
+capability: "Service integration"
+status: "Recommended"
+approved_package_or_implementation: "Project-defined typed client"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Validate payloads and test cancellation, errors and offline behaviour."
+verification: "Validate payloads and test cancellation, errors and offline behaviour."
+exceptions: "Follow the project contract."

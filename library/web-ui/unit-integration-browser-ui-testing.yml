@@ -1,0 +1,10 @@
+id: "web-ui/unit-integration-browser-ui-testing"
+capability: "Unit, Integration & Browser UI Testing"
+status: "Recommended"
+approved_package_or_implementation: "Vitest (unit/server tests) + Playwright (@playwright/test for real-browser E2E & visual checks)"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Test server routes and shared schemas with Vitest."
+  - "Test critical UI flows, keyboard navigation, and error/empty states in a real browser with Playwright using accessible locators (getByRole, getByLabel)."
+verification: "vitest run && playwright test"
+exceptions: "Tiny internal prototypes may run manual browser verification checklists before adding Playwright"

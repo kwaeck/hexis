@@ -1,0 +1,10 @@
+id: "fastapi/linting-formatting-static-type-checking"
+capability: "Linting, Formatting & Static Type Checking"
+status: "Recommended"
+approved_package_or_implementation: "ruff (format + lint) + mypy or pyright"
+reference_example: "uv run ruff format --check && uv run ruff check && uv run mypy src tests"
+rules:
+  - "Configure Ruff and mypy/pyright in pyproject.toml and enforce in CI."
+  - "Prefer narrow # type: ignore[code] with explanation over blanket ignores."
+verification: "ruff format --check && ruff check && mypy src"
+exceptions: "None"

@@ -1,0 +1,10 @@
+id: "react/forms-schema-validation"
+capability: "Forms & Schema Validation"
+status: "Recommended"
+approved_package_or_implementation: "react-hook-form + @hookform/resolvers/zod + zod (or @tanstack/react-form + zod)"
+reference_example: "Derive form TypeScript types via z.infer<typeof FormSchema>"
+rules:
+  - "Validate form inputs with Zod schemas and expose accessible inline field errors."
+  - "Disable submit actions while mutations are pending to prevent duplicate submissions."
+verification: "Form validation and submission unit tests"
+exceptions: "Single-input search bars may use uncontrolled forms or simple useState"

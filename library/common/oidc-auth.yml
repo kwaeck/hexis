@@ -1,0 +1,11 @@
+id: "common/oidc-auth"
+capability: "Authentication & Identity (OIDC)"
+status: "Mandatory"
+approved_package_or_implementation: "Standard OpenID Connect (Authorization Code + PKCE) via approved server-side session middleware"
+reference_example: "Validate ID/access tokens against the issuer JWKS endpoint at the API gateway or backend service"
+rules:
+  - "Never roll custom password hashing or ad-hoc JWT verification; use an audited OIDC client library."
+  - "Store browser sessions in HttpOnly, Secure, SameSite=Lax cookies rather than localStorage."
+  - "Validate issuer, audience, expiration, and clock skew on every protected request."
+verification: "Integration tests covering valid session, expired token, wrong audience, and CSRF rejection"
+exceptions: "Local CLI tools and offline-only desktop apps without remote accounts"

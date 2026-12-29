@@ -1,0 +1,9 @@
+id: "react/virtualized-lists-data-tables"
+capability: "Virtualized Lists & Data Tables"
+status: "Recommended"
+approved_package_or_implementation: "@tanstack/react-virtual + @tanstack/react-table"
+reference_example: "Virtualize tables and feeds exceeding ~100 rows"
+rules:
+  - "Always virtualize unbounded or large lists/tables to keep DOM node count bounded."
+verification: "Performance check with 10,000+ rows in browser DevTools"
+exceptions: "Paginated tables with small page sizes (e.g., 25–50 rows)"

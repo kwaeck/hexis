@@ -1,0 +1,11 @@
+id: "gpui/background-execution-ui-thread-responsiveness"
+capability: "Background Execution & UI Thread Responsiveness"
+status: "Mandatory"
+approved_package_or_implementation: "cx.background_executor().spawn(...) + cx.spawn(async move |this: WeakEntity<Self>, cx| ...) with stored Task handles"
+reference_example: "artifacts/application-shell-and-entity-pattern.md"
+rules:
+  - "Run all filesystem I/O, database queries, network requests, and heavy computation on background_executor (or an off-UI worker), never on the foreground UI thread."
+  - "Capture WeakEntity handles when updating UI state from async completions and call cx.notify() only after state changes."
+  - "Store Task handles on the owning entity for cancellable/replaceable operations so stale requests are cancelled automatically on drop."
+verification: "GPUI async tests using TestAppContext background executor and manual responsiveness check under load"
+exceptions: "Tiny in-memory computations taking well under 1 ms"

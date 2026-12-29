@@ -1,0 +1,10 @@
+id: "web-ui/runtime-validation-shared-contracts"
+capability: "Runtime Validation & Shared Contracts"
+status: "Recommended"
+approved_package_or_implementation: "zod (v4 or v3 matching project lockfile)"
+reference_example: "artifacts/standalone-node-ui-pattern.md"
+rules:
+  - "Validate all HTTP inputs, form payloads, and external API responses with Zod schemas."
+  - "Share Zod schemas and z.infer types between server routes and UI clients in src/shared/."
+verification: "Unit tests exercising valid and malformed payloads"
+exceptions: "None for untrusted input boundaries"

@@ -1,0 +1,11 @@
+id: "django/json-rest-api-layer"
+capability: "JSON & REST API Layer"
+status: "Context-dependent"
+approved_package_or_implementation: "Django Ninja (Pydantic v2, OpenAPI, lightweight) or Django REST Framework + drf-spectacular (mature ecosystem, viewsets, complex permissions)"
+reference_example: "Choose one API framework per project; do not mix DRF and Ninja arbitrarily"
+rules:
+  - "Prefer Django Ninja for greenfield typed JSON APIs that benefit from Pydantic v2 and OpenAPI out of the box."
+  - "Prefer Django REST Framework when leveraging mature DRF ecosystem packages (django-filter, complex viewsets, browsable API)."
+  - "Always enforce pagination and explicit output schemas/serializers."
+verification: "API contract and permission tests via pytest-django"
+exceptions: "Server-rendered HTML/HTMX apps without external JSON consumers do not need either"

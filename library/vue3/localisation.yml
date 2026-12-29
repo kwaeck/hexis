@@ -1,0 +1,9 @@
+id: "vue3/localisation"
+capability: "Localisation"
+status: "Recommended"
+approved_package_or_implementation: "Vue I18n for translated applications"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Check pluralisation, fallback and long labels."
+verification: "Check pluralisation, fallback and long labels."
+exceptions: "Follow the project contract."

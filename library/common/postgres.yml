@@ -1,0 +1,11 @@
+id: "common/postgres"
+capability: "Relational Database (PostgreSQL)"
+status: "Recommended"
+approved_package_or_implementation: "PostgreSQL 16+ via sqlx (Rust) or SQLAlchemy 2.0 + psycopg 3 / asyncpg (Python)"
+reference_example: "Versioned SQL migrations checked into migrations/ with parameterized queries only"
+rules:
+  - "Use parameterized queries exclusively; never interpolate user input into SQL."
+  - "Ship all schema changes via forward-only versioned migrations tested against a clean database."
+  - "Bound connection pool size, statement timeouts, and idle timeouts explicitly."
+verification: "Integration tests against an ephemeral PostgreSQL instance covering migrations and constraints"
+exceptions: "Single-user local desktop apps may use embedded SQLite (rusqlite)"

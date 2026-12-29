@@ -1,0 +1,11 @@
+id: "rust/embedded-relational-persistence"
+capability: "Embedded Relational Persistence (SQLite)"
+status: "Context-dependent"
+approved_package_or_implementation: "rusqlite (bundled feature, synchronous) for local desktop/CLI SQLite; alternatives: sqlx (async SQL, multi-DB, compile-time checked queries) or redb (pure-Rust embedded key-value)"
+reference_example: "Enable PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; and versioned migrations"
+rules:
+  - "Prefer rusqlite with bundled SQLite for local single-process apps where synchronous access off the UI thread is simple and predictable."
+  - "Prefer sqlx when targeting PostgreSQL/MySQL or when async connection pooling and SQL query verification are needed."
+  - "Always use parameterized queries and explicit schema migrations; never interpolate values into SQL strings."
+verification: "Integration tests against temporary SQLite files or :memory: databases covering migrations and constraints"
+exceptions: "Pure key-value or append-only local caches may use redb or atomic JSON/TOML files"

@@ -1,0 +1,10 @@
+id: "fastapi/web-framework-asgi-server"
+capability: "Web Framework & ASGI Server"
+status: "Recommended"
+approved_package_or_implementation: "fastapi + uvicorn (development & containers) or gunicorn with uvicorn.workers.UvicornWorker / Granian (multi-worker production)"
+reference_example: "artifacts/service-and-router-pattern.md"
+rules:
+  - "Use an app factory (create_app()) and lifespan context manager for deterministic startup and teardown."
+  - "Run multiple worker processes in production only when CPU/GIL scaling is needed; size workers to container CPU limits."
+verification: "Startup/shutdown lifespan test and /healthz / /readyz checks"
+exceptions: "Serverless/FaaS deployments may wrap ASGI with Mangum"

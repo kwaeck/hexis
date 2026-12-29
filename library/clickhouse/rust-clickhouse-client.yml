@@ -1,0 +1,10 @@
+id: "clickhouse/rust-clickhouse-client"
+capability: "Rust ClickHouse Client"
+status: "Recommended"
+approved_package_or_implementation: "clickhouse (official HTTP RowBinary async crate with serde) or klickhouse (native TCP protocol when native-protocol features are required)"
+reference_example: "Use client.inserter::<Row>('events') with explicit max_rows / max_bytes / period batching"
+rules:
+  - "Use buffered Inserter batching rather than inserting one row per call."
+  - "Always bind query parameters with .bind(...) rather than format!() string interpolation."
+verification: "Integration test against ephemeral clickhouse/clickhouse-server container"
+exceptions: "None"

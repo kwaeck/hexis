@@ -1,0 +1,10 @@
+id: "django/linting-static-typing-testing"
+capability: "Linting, Static Typing & Testing"
+status: "Recommended"
+approved_package_or_implementation: "ruff + mypy (with django-stubs) + pytest + pytest-django + factory-boy or model-bakery"
+reference_example: "uv run ruff check && uv run mypy . && uv run pytest"
+rules:
+  - "Use pytest-django with @pytest.mark.django_db for clean, isolated database tests."
+  - "Use django_assert_num_queries to prevent N+1 regressions on key views."
+verification: "ruff format --check && ruff check && manage.py check && pytest"
+exceptions: "Teams preferring Django's built-in manage.py test runner may use TestCase directly"

@@ -1,0 +1,11 @@
+id: "django/database-migrations-query-profiling"
+capability: "Database, Migrations & Query Profiling"
+status: "Recommended"
+approved_package_or_implementation: "PostgreSQL (psycopg 3) in production + Django ORM + django-debug-toolbar (dev only)"
+reference_example: "artifacts/app-service-and-migration-pattern.md"
+rules:
+  - "Use select_related / prefetch_related on all list and detail views accessing related models."
+  - "Check for missing migrations in CI with manage.py makemigrations --check --dry-run."
+  - "Never enable django-debug-toolbar in production."
+verification: "pytest with django_assert_num_queries and makemigrations --check --dry-run"
+exceptions: "SQLite is acceptable for single-node internal tools or local tests when Postgres-specific features are unused"

@@ -1,0 +1,10 @@
+id: "web-ui/structured-logging"
+capability: "Structured Logging"
+status: "Recommended"
+approved_package_or_implementation: "pino (structured JSON logging with pino-pretty in dev)"
+reference_example: "logger.info({ route, statusCode, durationMs }, 'request handled')"
+rules:
+  - "Emit structured server logs without secrets, cookies, or Authorization headers."
+  - "Log unexpected client/server errors with actionable context."
+verification: "Server smoke test verifying structured log output and secret redaction"
+exceptions: "Simple single-user local CLI-launched UIs may write concise diagnostics to stderr"

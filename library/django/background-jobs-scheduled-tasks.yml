@@ -1,0 +1,10 @@
+id: "django/background-jobs-scheduled-tasks"
+capability: "Background Jobs & Scheduled Tasks"
+status: "Context-dependent"
+approved_package_or_implementation: "Dramatiq (simple, reliable Redis/RabbitMQ) or Celery (full-featured, Celery Beat scheduling); django-tasks / Django native tasks as it matures"
+reference_example: "transaction.on_commit(lambda: process_order.send(order.id))"
+rules:
+  - "Always enqueue tasks inside transaction.on_commit(...) when triggered from a DB write."
+  - "Pass scalar IDs rather than model instances and make task handlers idempotent."
+verification: "Task unit tests and on_commit integration tests"
+exceptions: "Small apps with no slow I/O or async workflows"

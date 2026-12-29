@@ -1,0 +1,12 @@
+id: "rust/http-client-networking"
+capability: "HTTP Client & Networking"
+status: "Context-dependent"
+approved_package_or_implementation: "reqwest (async/blocking, prefer rustls-tls) for general HTTP; alternative: ureq (lightweight blocking HTTP/1.1)"
+reference_example: "Configure explicit connect/request timeouts and reuse a single Client instance"
+rules:
+  - "Reuse a single Client instance to benefit from connection pooling and TLS session reuse."
+  - "Always configure explicit timeouts; never rely on unbounded default waits."
+  - "Prefer rustls over native OpenSSL for reproducible cross-platform builds unless corporate OS trust-store integration requires native-tls or rustls-tls-native-roots."
+  - "Consider ureq for simple synchronous CLI tools that do not otherwise need an async runtime."
+verification: "Integration tests against a local mock HTTP server (e.g., wiremock or tiny local TcpListener)"
+exceptions: "Desktop frameworks providing a built-in HTTP client abstraction may use that abstraction for consistency"

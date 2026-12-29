@@ -1,0 +1,10 @@
+id: "ui-foundations/rendered-visual-interaction-verification"
+capability: "Rendered Visual & Interaction Verification"
+status: "Mandatory"
+approved_package_or_implementation: "Live render / screenshot walkthrough across themes, viewport widths, keyboard navigation, and UI states"
+reference_example: "artifacts/ui-verification-protocol.md"
+rules:
+  - "Never sign off on UI changes solely from source code inspection."
+  - "Verify light/dark themes, narrow/wide resizing, focus order, and zero uncaught runtime errors."
+verification: "Recorded verification checklist or automated E2E/visual test run"
+exceptions: "Pure non-visual domain refactors that do not alter rendering"

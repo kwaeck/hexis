@@ -1,0 +1,10 @@
+id: "clickhouse/python-clickhouse-client"
+capability: "Python ClickHouse Client"
+status: "Recommended"
+approved_package_or_implementation: "clickhouse-connect (official HTTP client, Arrow/Pandas/Polars support); alternative: asynch (native TCP asyncio) if native protocol is required"
+reference_example: "client.insert('events', rows, column_names=[...]) in batches; pass parameters={...} on query()"
+rules:
+  - "Insert in batches (or use async_insert) and offload synchronous clickhouse-connect calls from FastAPI async def routes."
+  - "Always pass query parameters via parameters={...}, never f-strings."
+verification: "Integration test verifying schema DDL, batched insert, and parameterized analytical query"
+exceptions: "None"

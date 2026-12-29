@@ -1,0 +1,11 @@
+id: "rust/structured-logging-observability"
+capability: "Structured Logging & Observability"
+status: "Recommended"
+approved_package_or_implementation: "tracing + tracing-subscriber (structured spans/events); alternative: log + env_logger for minimal CLI tools"
+reference_example: "tracing::info!(entity_id = %id, elapsed_ms, \"operation completed\")"
+rules:
+  - "Prefer tracing for async applications, multi-subsystem services, and desktop apps needing structured fields and span context."
+  - "Use log + env_logger only in small synchronous utilities where minimal dependency count is prioritized over structured spans."
+  - "Configure subscribers in the binary entry point only; libraries must emit events without initializing a global subscriber."
+verification: "Verify structured output with RUST_LOG filtering and check that no secrets are emitted"
+exceptions: "Tiny single-file utilities may write concise diagnostics directly to stderr"

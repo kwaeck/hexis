@@ -1,0 +1,10 @@
+id: "fastapi/background-jobs-durable-queues"
+capability: "Background Jobs & Durable Queues"
+status: "Context-dependent"
+approved_package_or_implementation: "FastAPI BackgroundTasks (short best-effort tasks) vs ARQ / Taskiq / Dramatiq / Celery (durable retryable jobs)"
+reference_example: "Use durable queues for webhooks, emails, billing, and multi-second processing"
+rules:
+  - "Never rely on in-process BackgroundTasks for work that must survive process restarts or requires retries."
+  - "Choose ARQ/Taskiq for lightweight async Redis queues, or Dramatiq/Celery for mature multi-broker workflows."
+verification: "Worker integration tests covering idempotency and retry behavior"
+exceptions: "Services with no asynchronous post-response work"

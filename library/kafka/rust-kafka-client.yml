@@ -1,0 +1,10 @@
+id: "kafka/rust-kafka-client"
+capability: "Rust Kafka Client"
+status: "Context-dependent"
+approved_package_or_implementation: "rdkafka (librdkafka bindings, full-featured production standard) or rskafka (pure Rust, simpler builds, lower-level API)"
+reference_example: "Use rdkafka (FutureProducer + StreamConsumer) for full consumer-group support; consider rskafka when C/C++ build dependencies are unacceptable"
+rules:
+  - "Configure acks=all and enable.idempotence=true on critical producers."
+  - "Disable enable.auto.commit on consumers and commit offsets explicitly after durable processing."
+verification: "Integration test producing, consuming, redelivering (idempotency), and routing poison pills to DLQ"
+exceptions: "None"

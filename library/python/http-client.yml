@@ -1,0 +1,10 @@
+id: "python/http-client"
+capability: "HTTP Client"
+status: "Recommended"
+approved_package_or_implementation: "httpx (sync Client and async AsyncClient); alternative: aiohttp for high-throughput async streaming"
+reference_example: "Reuse a single Client/AsyncClient with explicit httpx.Timeout(...)"
+rules:
+  - "Always configure explicit timeouts; never make unbounded HTTP requests."
+  - "Never use synchronous requests inside asyncio coroutines."
+verification: "Unit tests using httpx.MockTransport or respx"
+exceptions: "Legacy codebases already standardized on requests in synchronous-only code"

@@ -1,0 +1,11 @@
+id: "fastapi/relational-persistence-migrations"
+capability: "Relational Persistence & Migrations"
+status: "Context-dependent"
+approved_package_or_implementation: "SQLAlchemy 2.0 (async with asyncpg/aiosqlite or sync with psycopg) + Alembic; alternatives: psycopg 3 raw SQL or SQLModel for small apps"
+reference_example: "Typed Mapped[] models with explicit selectinload/joinedload and Alembic migrations"
+rules:
+  - "Use SQLAlchemy 2.0 + Alembic as the default for non-trivial relational services."
+  - "Set explicit eager loading in async sessions to prevent MissingGreenlet and N+1 queries."
+  - "Consider raw psycopg 3 or sqlc-style queries when SQL complexity makes ORM mapping counterproductive."
+verification: "Integration tests running Alembic upgrade head against a fresh test database"
+exceptions: "Stateless proxy/orchestration services with no local database"

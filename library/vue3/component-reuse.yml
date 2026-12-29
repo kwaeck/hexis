@@ -1,0 +1,9 @@
+id: "vue3/component-reuse"
+capability: "Component reuse"
+status: "Recommended"
+approved_package_or_implementation: "Existing project controls and accessible HTML"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Check keyboard interaction and accessible names."
+verification: "Check keyboard interaction and accessible names."
+exceptions: "Follow the project contract."

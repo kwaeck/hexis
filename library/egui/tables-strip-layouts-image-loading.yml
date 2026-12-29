@@ -1,0 +1,10 @@
+id: "egui/tables-strip-layouts-image-loading"
+capability: "Tables, Strip Layouts & Image Loading"
+status: "Recommended"
+approved_package_or_implementation: "egui_extras (TableBuilder, StripBuilder, install_image_loaders)"
+reference_example: "TableBuilder::new(ui).columns(...).body(|body| body.rows(row_h, count, ...))"
+rules:
+  - "Use TableBuilder with body.rows(...) for virtualized multi-column tables."
+  - "Install image loaders once at startup via egui_extras::install_image_loaders(&cc.egui_ctx)."
+verification: "Performance check with 10,000+ rows"
+exceptions: "Simple 2-column key-value forms can use built-in egui::Grid"

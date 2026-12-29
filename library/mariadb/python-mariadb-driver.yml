@@ -1,0 +1,10 @@
+id: "mariadb/python-mariadb-driver"
+capability: "Python MariaDB Driver (SQLAlchemy / FastAPI / Django)"
+status: "Context-dependent"
+approved_package_or_implementation: "asyncmy or aiomysql (async SQLAlchemy + FastAPI), mysqlclient (fast C-backed sync driver for Django/SQLAlchemy), or PyMySQL (pure-Python sync fallback)"
+reference_example: "Set charset=utf8mb4, pool_pre_ping=True, and explicit pool_size/max_overflow"
+rules:
+  - "Use asyncmy with async SQLAlchemy in async FastAPI services; use mysqlclient (or PyMySQL if avoiding libmariadb-dev build deps) in Django and sync SQLAlchemy."
+  - "Enable pool_pre_ping (or CONN_HEALTH_CHECKS=True in Django) to recover cleanly from server idle timeouts."
+verification: "Integration tests against ephemeral mariadb container verifying utf8mb4, constraints, and migrations"
+exceptions: "None"

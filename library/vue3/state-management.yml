@@ -1,0 +1,9 @@
+id: "vue3/state-management"
+capability: "State management"
+status: "Recommended"
+approved_package_or_implementation: "Vue reactivity and optional Pinia"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Verify independent views share only intended state."
+verification: "Verify independent views share only intended state."
+exceptions: "Follow the project contract."

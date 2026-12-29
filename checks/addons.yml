@@ -1,0 +1,20 @@
+checks:
+  - id: "mariadb/no-legacy-utf8-or-myisam"
+    profiles: ["mariadb"]
+    severity: "error"
+    hexis_rule: "mariadb.doc-schema-design-engines-character-sets"
+    kind: "regex"
+    globs: ["*.sql", "*.py", "*.rs"]
+    pattern: "(ENGINE\\s*=\\s*MyISAM|CHARSET\\s*=\\s*utf8\\b|utf8mb3)"
+    message: "Legacy MyISAM engine or 3-byte utf8/utf8mb3 charset detected."
+    remediation: "Use ENGINE=InnoDB and CHARSET=utf8mb4."
+
+  - id: "kafka/no-acks-zero"
+    profiles: ["kafka"]
+    severity: "warning"
+    hexis_rule: "kafka.doc-producer-consumer-reliability"
+    kind: "regex"
+    globs: ["*.py", "*.rs", "*.ts", "*.js", "*.yml", "*.yaml"]
+    pattern: "acks[\"']?\\s*[:=]\\s*[\"']?0[\"']?"
+    message: "Kafka producer configured with acks=0 risks silent message loss."
+    remediation: "Set acks=all and enable.idempotence=true for reliable event streams."

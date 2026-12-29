@@ -1,0 +1,10 @@
+id: "rust/cli-argument-parsing"
+capability: "CLI Argument Parsing"
+status: "Recommended"
+approved_package_or_implementation: "clap (4.x, derive feature) for full-featured CLIs; alternatives: lexopt or pico-args for minimal binary size and fast compile"
+reference_example: "#[derive(clap::Parser)] struct Cli { ... }"
+rules:
+  - "Use clap with derive for subcommands, rich help output, shell completions, and env-var fallback."
+  - "Use lexopt or pico-args when binary size, zero proc-macros, or minimal compile time is a primary constraint."
+verification: "CLI integration tests using assert_cmd or Command::parse_from"
+exceptions: "Single-argument internal tools with trivial invocation may inspect std::env::args_os directly"

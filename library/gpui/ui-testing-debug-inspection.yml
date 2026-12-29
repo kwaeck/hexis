@@ -1,0 +1,11 @@
+id: "gpui/ui-testing-debug-inspection"
+capability: "UI Testing & Debug Inspection"
+status: "Recommended"
+approved_package_or_implementation: "gpui::test (TestAppContext, VisualTestContext) + gpui_component inspector (debug builds)"
+reference_example: "#[gpui::test] fn test_view_interaction(cx: &mut TestAppContext) { ... }"
+rules:
+  - "Keep domain logic in headless crates tested with standard cargo test."
+  - "Use #[gpui::test] with TestAppContext / VisualTestContext for view state, focus, action dispatch, and async task cancellation."
+  - "Use gpui-component's debug inspector and manual visual walkthroughs to catch layout clipping, overflow, and theme contrast issues."
+verification: "cargo test across core and UI crates plus visual walkthrough before release"
+exceptions: "Visual pixel-exact assertions are optional when layout/state tests plus manual walkthroughs are sufficient"

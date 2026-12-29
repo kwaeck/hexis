@@ -1,0 +1,11 @@
+id: "engineering-foundations/architectural-decision-tracking"
+capability: "Architectural Decision Tracking (ADRs)"
+status: "Recommended"
+approved_package_or_implementation: "Lightweight Markdown ADRs in docs/adr/ (or project-local context)"
+reference_example: "artifacts/architecture-decision-record.md"
+rules:
+  - "Record significant architectural choices, rejected alternatives, and consequences in short versioned Markdown files."
+  - "Keep ADRs immutable once accepted; supersede with a new ADR rather than rewriting history."
+  - "Use the same lightweight record for deliberate technical debt, including the trigger condition for paydown."
+verification: "Human review during architecture or design sign-off"
+exceptions: "Not required for trivial local refactors or reversible implementation details"

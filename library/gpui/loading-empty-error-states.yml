@@ -1,0 +1,11 @@
+id: "gpui/loading-empty-error-states"
+capability: "Loading, Empty & Error States"
+status: "Mandatory"
+approved_package_or_implementation: "gpui_component::{empty (Empty, EmptyHeader, EmptyContent), alert (Alert), skeleton (Skeleton), spinner (Spinner), progress (Progress)}"
+reference_example: "artifacts/gpui-component-selection-map.md"
+rules:
+  - "Every data-driven view must render explicit Loading, Empty, Error (with recovery action), and Populated states."
+  - "Use Empty for zero-data views with clear guidance and a primary action when applicable."
+  - "Use Alert for inline error banners and Skeleton/Spinner/Progress for in-flight background operations."
+verification: "Tests or storybook/preview states exercising all four UI states"
+exceptions: "Static purely decorative chrome that has no asynchronous or data-dependent state"

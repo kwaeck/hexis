@@ -1,0 +1,10 @@
+id: "react/error-boundaries-testing"
+capability: "Error Boundaries & Testing"
+status: "Recommended"
+approved_package_or_implementation: "react-error-boundary + vitest + @testing-library/react + @playwright/test"
+reference_example: "artifacts/component-and-server-state-pattern.md"
+rules:
+  - "Wrap route outlets and independent widgets in ErrorBoundary with a reset/retry fallback."
+  - "Query elements by accessible role/label in Testing Library rather than CSS class selectors."
+verification: "vitest run && playwright test"
+exceptions: "None"

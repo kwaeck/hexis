@@ -1,0 +1,10 @@
+id: "rust-ui/workspace-separation"
+capability: "Workspace Separation (Headless Core + UI Crate)"
+status: "Recommended"
+approved_package_or_implementation: "Cargo workspace with <app>-core (no GUI deps) + <app>-ui (toolkit shell)"
+reference_example: "artifacts/README.md"
+rules:
+  - "Keep persistence, domain rules, and external I/O in a headless core crate."
+  - "Keep the GUI crate focused on rendering, focus, shortcuts, and background-task coordination."
+verification: "cargo test -p <app>-core runs headlessly without GPU or display server"
+exceptions: "Tiny single-window utility tools under ~500 lines may start as a single crate"

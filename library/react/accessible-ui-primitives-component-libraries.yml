@@ -1,0 +1,10 @@
+id: "react/accessible-ui-primitives-component-libraries"
+capability: "Accessible UI Primitives & Component Libraries"
+status: "Recommended"
+approved_package_or_implementation: "Radix UI / Base UI / React Aria primitives (or shadcn/ui patterns over Tailwind/CSS tokens) + Lucide icons (lucide-react)"
+reference_example: "Reuse accessible Dialog, Popover, Select, Tabs, and Tooltip primitives instead of custom div modals"
+rules:
+  - "Never hand-roll accessible modals, comboboxes, or menus when a vetted primitive exists."
+  - "Theme primitives through semantic CSS custom properties."
+verification: "Keyboard navigation and screen-reader role tests in Testing Library / Playwright"
+exceptions: "Projects with an organization-mandated React design system must use that library first"

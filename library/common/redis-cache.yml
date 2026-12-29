@@ -1,0 +1,10 @@
+id: "common/redis-cache"
+capability: "Distributed Cache & Rate Limiting"
+status: "Context-dependent"
+approved_package_or_implementation: "Redis / Valkey via redis-rs (Rust) or redis-py (Python)"
+reference_example: "Cache-aside pattern with explicit TTLs and graceful fallback when cache is unreachable"
+rules:
+  - "Every cache key must have an explicit TTL and a versioned namespace prefix."
+  - "Treat cache misses or temporary unavailability as degraded reads, never data loss."
+verification: "Integration tests verifying TTL expiration and cache-unavailable fallback"
+exceptions: "Single-process services should prefer bounded in-memory caches before adding Redis"

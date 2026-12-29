@@ -1,0 +1,10 @@
+id: "django/python-environment-dependency-management"
+capability: "Python Environment & Dependency Management"
+status: "Recommended"
+approved_package_or_implementation: "uv (pyproject.toml + uv.lock); alternatives: Poetry when already standardized"
+reference_example: "uv run python manage.py check && uv run pytest"
+rules:
+  - "Commit pyproject.toml and uv.lock for all Django projects."
+  - "Never install project dependencies into system Python."
+verification: "uv lock --check && uv run python manage.py check"
+exceptions: "Existing repos standardized on Poetry/pip-tools may retain their tool until intentionally migrated"

@@ -1,0 +1,12 @@
+id: "rust/testing-snapshots-property-testing-benchmarking"
+capability: "Testing, Snapshots, Property Testing & Benchmarking"
+status: "Recommended"
+approved_package_or_implementation: "cargo test / cargo-nextest, proptest (property testing), insta (snapshot testing), criterion or divan (microbenchmarks)"
+reference_example: "Unit tests in #[cfg(test)], integration tests in tests/, benchmarks in benches/"
+rules:
+  - "Use built-in cargo test (or cargo-nextest) as the baseline runner."
+  - "Add proptest for parsers, serializers, and stateful invariants where edge cases are hard to enumerate by hand."
+  - "Add insta for structured output or formatting snapshots; review snapshot diffs explicitly."
+  - "Use criterion or divan with black_box in --release mode for performance-sensitive code."
+verification: "cargo test && cargo clippy --all-targets && cargo fmt --check"
+exceptions: "Small crates without complex parsers or hot loops need only standard #[test] and integration tests"

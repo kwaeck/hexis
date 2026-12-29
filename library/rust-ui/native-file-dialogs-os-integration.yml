@@ -1,0 +1,10 @@
+id: "rust-ui/native-file-dialogs-os-integration"
+capability: "Native File Dialogs & OS Integration"
+status: "Context-dependent"
+approved_package_or_implementation: "Toolkit built-in file dialogs when provided (e.g., GPUI prompt_for_paths) or rfd (cross-platform native file dialogs) and open (open URLs/files in default OS app)"
+reference_example: "Prefer the active UI toolkit's native dialog API first; fall back to rfd if absent"
+rules:
+  - "Always invoke native file dialogs asynchronously so the UI frame loop does not freeze."
+  - "Validate and canonicalize user-selected paths before reading or writing."
+verification: "Manual cross-platform dialog open/cancel test on target OSes"
+exceptions: "Apps that only operate on a single configured workspace directory"

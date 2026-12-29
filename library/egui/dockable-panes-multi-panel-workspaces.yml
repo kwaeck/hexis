@@ -1,0 +1,10 @@
+id: "egui/dockable-panes-multi-panel-workspaces"
+capability: "Dockable Panes & Multi-Panel Workspaces"
+status: "Context-dependent"
+approved_package_or_implementation: "egui_dock (docking tabs & splits) or egui_tiles (flexible tile trees)"
+reference_example: "Use built-in SidePanel/CentralPanel for simple layouts; add egui_dock or egui_tiles for IDE-style workspaces"
+rules:
+  - "Start with built-in SidePanel + TopBottomPanel + CentralPanel before adding a docking crate."
+  - "Persist dock/tile layout state with serde and provide a 'Reset Layout' action."
+verification: "Manual drag/split/close/reset walkthrough"
+exceptions: "Simple 1- or 2-pane utilities need only built-in panels"

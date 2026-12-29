@@ -1,0 +1,10 @@
+id: "egui/charts-plots-rich-markdown"
+capability: "Charts, Plots & Rich Markdown"
+status: "Context-dependent"
+approved_package_or_implementation: "egui_plot (interactive 2D plots) and egui_commonmark (Markdown rendering)"
+reference_example: "Cache CommonMarkCache on the owning view struct across frames"
+rules:
+  - "Persist CommonMarkCache across frames rather than recreating it in update()."
+  - "Use egui_plot for time-series, scatter, and bar charts instead of hand-drawing shapes on Painter."
+verification: "Visual verification in both light and dark egui visuals"
+exceptions: "Custom CAD/spatial canvases should use egui::Painter directly"

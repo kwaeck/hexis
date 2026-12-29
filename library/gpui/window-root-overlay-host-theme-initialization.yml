@@ -1,0 +1,11 @@
+id: "gpui/window-root-overlay-host-theme-initialization"
+capability: "Window Root, Overlay Host & Theme Initialization"
+status: "Mandatory"
+approved_package_or_implementation: "gpui_component::init(cx) + gpui_component::Root::new(view, window, cx)"
+reference_example: "artifacts/application-shell-and-entity-pattern.md"
+rules:
+  - "Call gpui_component::init(cx) once during Application::run startup before opening windows."
+  - "Wrap every window's root view in Root::new(view, window, cx) so dialogs, sheets, popovers, notifications, and theme state work."
+  - "Read colors and sizing via ActiveTheme (cx.theme()) rather than hardcoding hex colors."
+verification: "App startup smoke test and light/dark theme toggle verification"
+exceptions: "Pure gpui applications that intentionally do not depend on gpui-component"

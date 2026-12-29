@@ -1,0 +1,10 @@
+id: "django/environment-12-factor-configuration"
+capability: "Environment & 12-Factor Configuration"
+status: "Recommended"
+approved_package_or_implementation: "django-environ or pydantic-settings"
+reference_example: "env = environ.Env(); SECRET_KEY = env('DJANGO_SECRET_KEY')"
+rules:
+  - "Fail fast at startup when required production environment variables are absent."
+  - "Never hardcode production secrets, DB passwords, or DEBUG = True in settings.py."
+verification: "python manage.py check --deploy against staging/production settings"
+exceptions: "Minimal local dev overrides may read os.environ directly if validated explicitly"

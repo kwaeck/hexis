@@ -1,0 +1,11 @@
+id: "rust/library-domain-error-modeling"
+capability: "Library & Domain Error Modeling"
+status: "Recommended"
+approved_package_or_implementation: "thiserror (2.x) for typed error enums; manual std::error::Error when zero proc-macro dependencies are required"
+reference_example: "artifacts/error-handling-pattern.md"
+rules:
+  - "Use thiserror in library and core domain crates where callers need to match on structured error variants."
+  - "Preserve source errors with #[from] or #[source] so causal chains remain intact."
+  - "Consider manual impl Display + Error only in ultra-lean leaf crates where avoiding syn/proc-macro compile cost matters."
+verification: "Unit tests asserting structured error variants and Display formatting"
+exceptions: "Leaf crates with strict zero-dependency or minimal compile-time constraints may implement std::error::Error manually"

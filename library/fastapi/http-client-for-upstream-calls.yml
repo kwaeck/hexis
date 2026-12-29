@@ -1,0 +1,10 @@
+id: "fastapi/http-client-for-upstream-calls"
+capability: "HTTP Client for Upstream Calls"
+status: "Recommended"
+approved_package_or_implementation: "httpx (AsyncClient managed in app lifespan)"
+reference_example: "Create a single httpx.AsyncClient in lifespan with explicit timeouts and connection limits"
+rules:
+  - "Never use synchronous requests inside async def FastAPI routes."
+  - "Reuse a shared AsyncClient instance across requests and always configure explicit connect/read timeouts."
+verification: "Tests using httpx MockTransport or respx"
+exceptions: "Sync def endpoints may use httpx.Client with explicit timeouts"

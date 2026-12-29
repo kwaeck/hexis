@@ -1,0 +1,11 @@
+id: "engineering-foundations/structured-observability-logging"
+capability: "Structured Observability & Logging"
+status: "Recommended"
+approved_package_or_implementation: "Structured key-value logging with consistent severity levels and operation context"
+reference_example: "Use the technology-specific bundle's structured logging library (e.g., tracing in Rust)"
+rules:
+  - "Emit structured fields (operation, entity_id, duration_ms, error) rather than ad-hoc string concatenation."
+  - "Never log credentials, secrets, session tokens, or unnecessary PII."
+  - "Use error/warn for actionable anomalies, info for lifecycle milestones, and debug/trace for diagnostics."
+verification: "Log redaction review and integration test assertions on critical failure paths"
+exceptions: "Simple single-shot CLI tools may write concise human-readable diagnostics to stderr"

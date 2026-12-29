@@ -1,0 +1,9 @@
+id: "local/feature-flags"
+capability: "Feature Flags"
+status: "Recommended"
+approved_package_or_implementation: "Static typed config flags in project settings (no remote flag SDK unless explicitly approved)"
+reference_example: "Boolean flags parsed at startup with explicit defaults and removal dates"
+rules:
+  - "Default new features to off until verified; remove stale flags within two releases."
+verification: "Unit tests exercising both enabled and disabled flag states"
+exceptions: "Gradual multi-tenant rollouts with explicit operational approval"

@@ -1,0 +1,10 @@
+id: "fastapi/python-environment-dependency-management"
+capability: "Python Environment & Dependency Management"
+status: "Recommended"
+approved_package_or_implementation: "uv (pyproject.toml + uv.lock); alternatives: Poetry or Hatch when already standardized"
+reference_example: "uv sync --frozen && uv run pytest"
+rules:
+  - "Commit pyproject.toml and lockfile (uv.lock) for all deployable FastAPI applications."
+  - "Never run bare pip install against system Python (respect PEP 668)."
+verification: "uv lock --check && uv run pytest"
+exceptions: "Existing repositories standardized on Poetry or PDM should keep their existing manager unless migrating intentionally"

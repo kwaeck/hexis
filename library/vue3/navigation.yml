@@ -1,0 +1,9 @@
+id: "vue3/navigation"
+capability: "Navigation"
+status: "Recommended"
+approved_package_or_implementation: "Vue Router where applicable"
+reference_example: "artifacts/ui-workflow-and-verification.md"
+rules:
+  - "Check deep links and invalid route parameters."
+verification: "Check deep links and invalid route parameters."
+exceptions: "Follow the project contract."

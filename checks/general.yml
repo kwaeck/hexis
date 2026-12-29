@@ -1,0 +1,29 @@
+checks:
+  - id: "general/no-committed-env"
+    profiles: ["general", "engineering-foundations"]
+    severity: "error"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "file_forbid"
+    globs: [".env", ".env.local", ".env.production", "*.pem", "*.key", "id_rsa", "id_ed25519"]
+    message: "Sensitive environment or private key file found in project directory."
+    remediation: "Remove the file from version control, add it to .gitignore, and rotate any exposed credentials."
+
+  - id: "general/no-hardcoded-secrets"
+    profiles: ["general", "engineering-foundations"]
+    severity: "error"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "regex"
+    globs: ["*.py", "*.rs", "*.ts", "*.tsx", "*.js", "*.jsx", "*.vue", "*.yml", "*.yaml", "*.toml", "*.json", "*.sh"]
+    pattern: "(-----BEGIN (RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----|ghp_[A-Za-z0-9]{36}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{32,}|hvs\\.[A-Za-z0-9_-]{20,})"
+    message: "Potential hardcoded private key or API/Vault token detected."
+    remediation: "Load secrets from environment variables, OS keyring, or a secret manager (e.g. Vault) at runtime."
+
+  - id: "general/no-machine-local-paths"
+    profiles: ["general", "engineering-foundations"]
+    severity: "warning"
+    hexis_rule: "general.boundaries"
+    kind: "regex"
+    globs: ["*.py", "*.rs", "*.ts", "*.tsx", "*.js", "*.vue", "*.yml", "*.yaml", "*.toml", "*.json"]
+    pattern: "(/home/[a-zA-Z0-9._-]+/|/Users/[a-zA-Z0-9._-]+/|C:\\\\Users\\\\[a-zA-Z0-9._-]+\\\\)"
+    message: "Hardcoded machine-local home directory path found."
+    remediation: "Use platform-standard directory APIs (e.g. directories crate, pathlib.Path.home(), or XDG env vars)."

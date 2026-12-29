@@ -1,0 +1,9 @@
+id: "python/cli-frameworks"
+capability: "CLI Frameworks"
+status: "Context-dependent"
+approved_package_or_implementation: "typer (type-annotated CLIs) or click (mature composable CLIs); stdlib argparse for zero-dependency scripts"
+reference_example: "Use typer for typed multi-command developer CLIs; argparse for zero-dep ops scripts"
+rules:
+  - "Keep CLI argument parsing thin and delegate logic to testable Python functions."
+verification: "CLI tests via CliRunner or subprocess invocation"
+exceptions: "None"

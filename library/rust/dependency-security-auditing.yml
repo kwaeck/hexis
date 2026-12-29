@@ -1,0 +1,10 @@
+id: "rust/dependency-security-auditing"
+capability: "Dependency & Security Auditing"
+status: "Recommended"
+approved_package_or_implementation: "cargo-audit (RustSec advisories) and cargo-deny (licenses, bans, duplicate crate checks)"
+reference_example: "deny.toml checked in CI with cargo deny check"
+rules:
+  - "Run cargo audit or cargo deny check advisories in CI to detect known vulnerabilities in Cargo.lock."
+  - "Use cargo deny to enforce compatible licenses and spot accidental duplicate major versions of heavy crates."
+verification: "cargo deny check (or cargo audit)"
+exceptions: "Offline or air-gapped environments may run advisory checks against a mirrored advisory database"

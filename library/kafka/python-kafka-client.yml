@@ -1,0 +1,10 @@
+id: "kafka/python-kafka-client"
+capability: "Python Kafka Client"
+status: "Context-dependent"
+approved_package_or_implementation: "confluent-kafka (librdkafka bindings, high throughput, mature) or aiokafka (native asyncio integration)"
+reference_example: "Use confluent-kafka for high-throughput workers; use aiokafka when integrating cleanly inside an asyncio/FastAPI service"
+rules:
+  - "Never call blocking confluent-kafka poll/flush directly on an asyncio event loop without offloading."
+  - "Call producer.flush() on shutdown and commit consumer offsets only after processing succeeds."
+verification: "Integration test against ephemeral Redpanda/Kafka container"
+exceptions: "None"

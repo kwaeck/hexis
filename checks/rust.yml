@@ -1,0 +1,31 @@
+checks:
+  - id: "rust/no-shell-interpolation"
+    profiles: ["rust"]
+    severity: "error"
+    hexis_rule: "engineering-foundations.doc-security-fundamentals"
+    kind: "regex"
+    globs: ["*.rs"]
+    pattern: "Command::new\\(\\s*\"(sh|bash|cmd|powershell)\"\\s*\\).*format!\\("
+    message: "Shell command spawned with formatted string; risk of command injection."
+    remediation: "Invoke the target executable directly with Command::new(bin).args([...]) without a shell."
+
+  - id: "rust/no-danger-invalid-certs"
+    profiles: ["rust"]
+    severity: "error"
+    hexis_rule: "rust/http-client-networking"
+    kind: "regex"
+    globs: ["*.rs"]
+    pattern: "danger_accept_invalid_certs\\s*\\(\\s*true\\s*\\)"
+    message: "TLS certificate verification is disabled."
+    remediation: "Remove danger_accept_invalid_certs(true) and configure trusted CA certificates properly."
+
+  - id: "rust/unsafe-needs-safety-comment"
+    profiles: ["rust"]
+    severity: "warning"
+    hexis_rule: "rust.errors"
+    kind: "regex"
+    globs: ["*.rs"]
+    pattern: "(?<!// SAFETY: )\\bunsafe\\s*\\{"
+    skip_tests: true
+    message: "Unsafe block detected; verify invariants are isolated and documented with a // SAFETY: comment."
+    remediation: "Encapsulate unsafe code in a minimal helper and document its invariants with a // SAFETY: comment."

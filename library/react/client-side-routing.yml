@@ -1,0 +1,9 @@
+id: "react/client-side-routing"
+capability: "Client-Side Routing"
+status: "Context-dependent"
+approved_package_or_implementation: "@tanstack/react-router (end-to-end type-safe routes & search params) or react-router (widely adopted standard)"
+reference_example: "Keep pagination, filters, and active tabs in typed URL search params"
+rules:
+  - "Choose one router per application and validate URL search parameters with Zod or router schemas."
+verification: "Playwright navigation and deep-link reload tests"
+exceptions: "Single-screen embedded widgets"

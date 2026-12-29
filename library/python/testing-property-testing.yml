@@ -1,0 +1,10 @@
+id: "python/testing-property-testing"
+capability: "Testing & Property Testing"
+status: "Recommended"
+approved_package_or_implementation: "pytest + pytest-asyncio (when async) + hypothesis (property testing for parsers/invariants)"
+reference_example: "uv run pytest -q"
+rules:
+  - "Use tmp_path and isolated fixtures so tests never mutate shared state or require internet access."
+  - "Add hypothesis tests for non-trivial parsers, encoders, or state machines."
+verification: "uv run pytest"
+exceptions: "None"
