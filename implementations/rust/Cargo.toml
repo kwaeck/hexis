@@ -1,8 +1,16 @@
 [package]
-name = "hexis-extract"
+name = "hexis-core"
 version = "0.4.0"
 edition = "2021"
-description = "Standalone Hexis LLM instruction extractor"
+description = "Core Hexis resolver library and standalone hexis-extract CLI"
+
+[lib]
+name = "hexis_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hexis-extract"
+path = "src/main.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
