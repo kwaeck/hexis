@@ -1,6 +1,6 @@
 # Hexis Composable Engineering Bundles
 
-This directory organizes Hexis engineering knowledge into **four composable layers**. Every leaf bundle uses the exact same Hexis directory format (`README.md`, `development-guidance.md`, `solution-catalogue.yml`, `artifacts/`), so any Hexis-compatible tool or agent can compose any combination without changing the bundle format.
+This directory organizes Hexis engineering **best practices** into **four composable layers**. Every leaf bundle uses the exact same directory format (`README.md`, `bundle.yml`, `development-guidance.md`, `artifacts/`), while opt-in package and service recommendations live separately in [../library/](../library/README.md).
 
 ## Layer Architecture
 
