@@ -1,6 +1,6 @@
 {
-  "schema": 3,
-  "version": "0.3.2",
+  "schema": 4,
+  "version": "0.4.0",
   "profiles": {
     "general": {
       "intent": "Describe the human intent and the smallest observable outcome that would confirm it. Keep decisions and unresolved questions visible.",

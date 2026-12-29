@@ -3,7 +3,7 @@
 `hexis_scan.py` is a zero-dependency developer CLI that reads your project's `.hexis.json` and `.hexis/` overlays to do two things:
 
 1. **`scan`** — run stack-scoped static security & hygiene checks packaged inside `hexis.json` (plus optional `--checks-dir` and `.hexis/checks.d/*.yml` overrides), cite the exact Hexis rule violated, report active checks and inspected file counts, and optionally invoke installed ecosystem auditors (`cargo-audit`, `ruff --select S`, `pip-audit`, `npm audit`). An unexpectedly empty check set fails with exit code `2` unless `--allow-empty-checks` is passed.
-2. **`sbom`** — generate a standard **CycloneDX 1.5 JSON SBOM** (`Cargo.lock`, `uv.lock`, `requirements*.txt`, `package-lock.json`) with Package URLs (`purl`) so *any* vulnerability scanner (OSV-Scanner, Trivy, Grype, Dependency-Track) works out of the box.
+2. **`sbom`** — generate a standard **CycloneDX 1.5 JSON SBOM** (`Cargo.lock`, `uv.lock`, `requirements*.txt`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock` Classic & Berry, `bun.lock`, and optional `--allow-bun-adapter` for legacy `bun.lockb`) with Package URLs (`purl`) and explicit per-manifest coverage reporting so *any* vulnerability scanner (OSV-Scanner, Trivy, Grype, Dependency-Track) works out of the box. Unsupported or malformed manifests fail strict CI by default (pass `--best-effort` to emit partial coverage with exit `0`).
 
 ---
 
@@ -121,20 +121,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch pinned Hexis release & standalone scanner
-        # Pin to a published release tag (or commit SHA) once published to https://github.com/kwaeck/hexis
-        env:
-          HEXIS_REF: "v0.3.2"
-        run: |
-          mkdir -p .hexis-ci
-          curl -fsSL "https://raw.githubusercontent.com/kwaeck/hexis/${HEXIS_REF}/hexis.json" -o .hexis-ci/hexis.json
-          curl -fsSL "https://raw.githubusercontent.com/kwaeck/hexis/${HEXIS_REF}/implementations/python/hexis_extract.py" -o .hexis-ci/hexis_extract.py
-          curl -fsSL "https://raw.githubusercontent.com/kwaeck/hexis/${HEXIS_REF}/implementations/python/hexis_scan.py" -o .hexis-ci/hexis_scan.py
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
 
       - name: Run Hexis static security scan (SARIF)
+        # Pin to a published release tag (or commit SHA) on https://github.com/kwaeck/hexis
+        env:
+          HEXIS_REF: "v0.4.0"
         run: |
-          python3 .hexis-ci/hexis_scan.py scan \
-            --reference .hexis-ci/hexis.json \
+          uvx --from "git+https://github.com/kwaeck/hexis@${HEXIS_REF}" hexis scan \
             --project . \
             --no-user-config \
             --format sarif \
@@ -147,9 +142,10 @@ jobs:
           sarif_file: hexis-scan.sarif
 
       - name: Generate CycloneDX 1.5 SBOM
+        env:
+          HEXIS_REF: "v0.4.0"
         run: |
-          python3 .hexis-ci/hexis_scan.py sbom \
-            --reference .hexis-ci/hexis.json \
+          uvx --from "git+https://github.com/kwaeck/hexis@${HEXIS_REF}" hexis sbom \
             --project . \
             --no-user-config \
             --output sbom.cdx.json

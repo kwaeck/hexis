@@ -272,12 +272,6 @@ class HexisAcceptanceTests(unittest.TestCase):
     def test_10_standalone_security_scan_with_only_packaged_reference_and_boundary_discovery(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
-            tools_dir = td_path / "ci-tools"
-            tools_dir.mkdir()
-            shutil.copy2(self.ref_path, tools_dir / "hexis.json")
-            shutil.copy2(PY_DIR / "hexis_extract.py", tools_dir / "hexis_extract.py")
-            shutil.copy2(PY_DIR / "hexis_scan.py", tools_dir / "hexis_scan.py")
-
             proj = td_path / "app-repo"
             (proj / "src").mkdir(parents=True)
             (proj / ".hexis/development-guidance.d").mkdir(parents=True)
@@ -294,9 +288,10 @@ class HexisAcceptanceTests(unittest.TestCase):
             (proj / "src/main.rs").write_text("fn main() { let _ = reqwest::Client::new(); }\n", encoding="utf-8")
             (proj / "src/view.ts").write_text("export function render(el: HTMLElement, x: string) { el.innerHTML = x; }\n", encoding="utf-8")
 
+            # Run scan using packaged hexis.json checks ONLY (no --checks-dir passed)
             proc = _run([
-                sys.executable, str(tools_dir / "hexis_scan.py"), "scan",
-                "--reference", str(tools_dir / "hexis.json"),
+                sys.executable, str(PY_DIR / "hexis_scan.py"), "scan",
+                "--reference", str(self.ref_path),
                 "--project", str(proj), "--no-user-config", "--format", "json",
             ])
             self.assertEqual(proc.returncode, 1)
@@ -307,8 +302,8 @@ class HexisAcceptanceTests(unittest.TestCase):
             self.assertTrue(any(f["check_id"] == "web-ui/no-raw-html-injection" for f in report["findings"]))
 
             brief_proc = _run([
-                sys.executable, str(tools_dir / "hexis_scan.py"), "scan",
-                "--reference", str(tools_dir / "hexis.json"),
+                sys.executable, str(PY_DIR / "hexis_scan.py"), "scan",
+                "--reference", str(self.ref_path),
                 "--project", str(proj), "--no-user-config", "--format", "review-prompt", "--fail-on", "none",
             ])
             self.assertEqual(brief_proc.returncode, 0, brief_proc.stderr)

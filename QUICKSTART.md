@@ -6,18 +6,28 @@ Build a small project around a multilingual **Hello World API** and check the ge
 - A customized software library (excluding unused packages + adding an internal `local/random-language` library)
 - A local guidance drop-in under `.hexis/development-guidance.d/`
 - Compiled LLM instructions (`AGENTS.md`, `.claude/rules/hexis.md`, `.agents/rules/hexis.md`)
-- A live security scan (`hexis_scan.py scan`) and a CycloneDX 1.5 SBOM (`hexis_scan.py sbom`)
+- A live security scan (`hexis scan`) and a CycloneDX 1.5 SBOM (`hexis sbom`)
 
-Run the Bash blocks in order in one terminal. The Hexis steps use Python 3.11+ and standard shell tools. They write and scan the sample API source without installing its packages or starting a server. Running the API separately requires FastAPI and Uvicorn. The final third-party scanner commands are optional.
+Run the Bash blocks in order in one terminal. The walkthrough uses the `hexis` CLI (installed from the `kwaeck-hexis` wheel, or via `python3 -m hexis` from a source checkout). The Hexis steps use Python 3.11+ and standard shell tools. They write and scan the sample API source without installing its packages or starting a server. Running the API separately requires FastAPI and Uvicorn. The final third-party scanner commands are optional.
 
 ---
 
-## 0. Set your Hexis path and create a demo project
+## 0. Set your Hexis command and create a demo project
 
-Run this from the root of your `hexis` checkout:
+Start in the Hexis source checkout, or activate an environment where the `kwaeck-hexis` wheel is installed. To use a local wheel with `uvx` instead, set `HEXIS_WHEEL` to its absolute path before running this block. For example, use `export HEXIS_WHEEL="$PWD/dist/kwaeck_hexis-0.4.0-py3-none-any.whl"` from the build directory.
+
+The following helper chooses one installation for the whole walkthrough. Expect `hexis 0.4.0` before continuing.
 
 ```bash
-export HEXIS_DIR="$(pwd)"
+if [[ -n "${HEXIS_WHEEL:-}" ]]; then
+  run_hexis() { uvx --offline --from "$HEXIS_WHEEL" hexis "$@"; }
+elif [[ -f src/hexis/__main__.py ]]; then
+  HEXIS_SRC="$PWD/src"
+  run_hexis() { PYTHONPATH="$HEXIS_SRC" python3 -m hexis "$@"; }
+else
+  run_hexis() { command hexis "$@"; }
+fi
+run_hexis --version
 DEMO_DIR="$(mktemp -d "${TMPDIR:-/tmp}/hexis-hello-api.XXXXXXXX")" || exit 1
 export DEMO_DIR
 cd "$DEMO_DIR" || exit 1
@@ -31,11 +41,11 @@ printf 'Demo project at %s\n' "$DEMO_DIR"
 Start from the `python-fastapi-service` preset and generate instruction files for Claude Code, Codex, and Antigravity:
 
 ```bash
-python3 "$HEXIS_DIR/implementations/python/hexis_init.py" \
-  --reference "$HEXIS_DIR/hexis.json" \
+run_hexis init \
   --project . \
   --preset python-fastapi-service \
-  --target all
+  --target all \
+  --no-user-config
 ```
 
 Inspect what was created:
@@ -93,10 +103,11 @@ EOF
 
 ### C. Exclude unused upstream entries in `.hexis.json`
 
-The example excludes relational persistence. The `hexis_init.py --list` command lists groups and counts. To see individual IDs, run the following command before updating the configuration.
+The example excludes relational persistence. The `hexis init --list` command lists groups and counts. To see the individual IDs selected by this preset, run the following command before updating the configuration.
 
 ```bash
-python3 -c 'import json, sys; print(*sorted(json.load(open(sys.argv[1]))["library"]), sep="\n")' "$HEXIS_DIR/hexis.json"
+run_hexis extract --format json --no-user-config |
+  python3 -c 'import json, sys; print(*sorted(e["id"] for e in json.load(sys.stdin)["library"]), sep="\n")'
 ```
 
 Replace the demo configuration with this selection.
@@ -104,7 +115,7 @@ Replace the demo configuration with this selection.
 ```bash
 cat > .hexis.json <<'EOF'
 {
-  "version": "0.3.2",
+  "version": "0.4.0",
   "profiles": ["general", "python", "fastapi"],
   "library": [
     "engineering-foundations/*",
@@ -127,6 +138,7 @@ Drop a Markdown file into `.hexis/development-guidance.d/` with project-specific
 cat > .hexis/development-guidance.d/10-hello-i18n.md <<'EOF'
 ## Hello World i18n API Contract
 
+* **`[Mandatory]`** Scope: public, stateless demo API with no database, user accounts, or cross-origin credentials.
 * **`[Mandatory]`** Expose `GET /hello` returning JSON `{"locale": "<code>", "message": "<greeting>"}`.
 * **`[Mandatory]`** Accept an optional `?lang=<code>` query parameter validated against `SUPPORTED_LOCALES`; when omitted, pick a language via `local/random-language`. Return HTTP 400 for an unsupported or empty value.
 EOF
@@ -136,14 +148,13 @@ EOF
 
 ## 4. Recompile the LLM instructions
 
-Re-run `hexis_init.py --regenerate` to refresh `AGENTS.md`, `.claude/rules/hexis.md`, `.agents/rules/hexis.md`, and `.hexis/context/` without touching your `.hexis.json` or any handwritten notes outside the managed block:
+Re-run `hexis regenerate` to refresh `AGENTS.md`, `.claude/rules/hexis.md`, `.agents/rules/hexis.md`, and `.hexis/context/` without touching your `.hexis.json` or any handwritten notes outside the managed block:
 
 ```bash
-python3 "$HEXIS_DIR/implementations/python/hexis_init.py" \
-  --reference "$HEXIS_DIR/hexis.json" \
+run_hexis regenerate \
   --project . \
-  --regenerate \
-  --target all
+  --target all \
+  --no-user-config
 
 grep -E "local/random-language|python/http-client|Hello World i18n" AGENTS.md
 ```
@@ -209,8 +220,7 @@ EOF
 Scan the sample. Expect eight active checks and zero findings. The file count depends on the contents of the directory.
 
 ```bash
-python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
-  --reference "$HEXIS_DIR/hexis.json" \
+run_hexis scan \
   --project . \
   --no-user-config
 ```
@@ -222,8 +232,7 @@ printf 'import httpx\nhttpx.get("https://example.com", verify=False)\n' > app/de
 
 (
   rc=0
-  result="$(python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
-  --reference "$HEXIS_DIR/hexis.json" \
+  result="$(run_hexis scan \
   --project . \
   --no-user-config)" || rc=$?
   printf '%s\n' "$result"
@@ -238,8 +247,7 @@ Notice it flags `app/debug_client.py:2 [ERROR] (python/no-tls-verify-false -> py
 ```bash
 rm app/debug_client.py
 
-python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
-  --reference "$HEXIS_DIR/hexis.json" \
+run_hexis scan \
   --project . \
   --no-user-config
 ```
@@ -247,11 +255,9 @@ python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
 Generate a security review brief. It includes your local API contract, mandatory engineering constraints, static scan findings, and automatically discovered application files (`app/main.py` and `app/i18n.py`) while excluding generated Hexis context:
 
 ```bash
-python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
-  --reference "$HEXIS_DIR/hexis.json" \
+run_hexis review \
   --project . \
   --no-user-config \
-  --format review-prompt \
   --output "$DEMO_DIR/security-review.md"
 
 head -n 25 "$DEMO_DIR/security-review.md"
@@ -261,11 +267,10 @@ head -n 25 "$DEMO_DIR/security-review.md"
 
 ## 7. Generate a CycloneDX 1.5 SBOM
 
-Produce a standard CycloneDX SBOM from `requirements.txt` (also supports `Cargo.lock`, `uv.lock`, and `package-lock.json`):
+Produce a standard CycloneDX SBOM from `requirements.txt` (also supports `Cargo.lock`, `uv.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, and `bun.lock`):
 
 ```bash
-python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" sbom \
-  --reference "$HEXIS_DIR/hexis.json" \
+run_hexis sbom \
   --project . \
   --no-user-config \
   --output sbom.cdx.json

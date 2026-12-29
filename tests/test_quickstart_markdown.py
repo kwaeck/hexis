@@ -47,10 +47,10 @@ class QuickStartMarkdown(unittest.TestCase):
                                "explicit 5s timeout", "HTTP 400"):
                     self.assertIn(phrase, body)
                 self.assertNotRegex(body, "SQLAlchemy|Alembic|relational-persistence-migrations")
-                refs = re.findall(r"`(\.hexis/context/[^`]+\.md)`", body)
-                self.assertTrue(refs)
+                refs = re.findall(r"`((?:\.\./)*\.hexis/context/[^`]+\.md)`", body)
+                self.assertTrue(refs, name)
                 for ref in refs:
-                    self.assertTrue((demo / ref).is_file(), ref)
+                    self.assertTrue(((demo / name).parent / ref).resolve().is_file(), (name, ref))
             brief = (demo / "security-review.md").read_text(encoding="utf-8")
             self.assertIn("python/http-client", brief)
             self.assertIn("Hello World i18n API Contract", brief)

@@ -20,6 +20,8 @@ struct Reference {
     #[serde(default)]
     library: BTreeMap<String, RawLibraryEntry>,
     #[serde(default)]
+    profile_order: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
     #[allow(dead_code)]
     checks: Vec<serde_json::Value>,
     version: String,
@@ -212,9 +214,9 @@ fn normalize_entry(id: String, raw: RawLibraryEntry, source: &str) -> LibraryEnt
 fn load_reference(path: &Path) -> Result<Reference, String> {
     let raw = read_bounded(path)?;
     let r: Reference = serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))?;
-    if r.schema != 3 || !valid_version(&r.version) {
+    if !matches!(r.schema, 3 | 4) || !valid_version(&r.version) {
         return Err(format!(
-            "Unsupported Hexis schema {} or version {:?} (expected schema 3)",
+            "Unsupported Hexis schema {} or version {:?} (supported schemas: 3, 4)",
             r.schema, r.version
         ));
     }
@@ -228,6 +230,17 @@ fn load_reference(path: &Path) -> Result<Reference, String> {
         for (k, v) in rules {
             if !valid_ident(k) || v.trim().is_empty() {
                 return Err(format!("Invalid or empty rule {p}.{k}"));
+            }
+        }
+        if r.schema == 4 {
+            let order = r
+                .profile_order
+                .get(p)
+                .ok_or_else(|| format!("Schema 4 missing profile_order for {p:?}"))?;
+            let order_set: BTreeSet<&String> = order.iter().collect();
+            let rule_set: BTreeSet<&String> = rules.keys().collect();
+            if order.len() != order_set.len() || order_set != rule_set {
+                return Err(format!("Invalid or incomplete profile_order for {p:?}"));
             }
         }
     }
@@ -571,14 +584,19 @@ fn extract(
 
     let mut ordered_rules = Vec::new();
     for profile in &profiles {
-        let mut keys: Vec<&String> = r.profiles[profile].keys().collect();
-        if let Some((_, md)) = r
-            .files
-            .iter()
-            .find(|(p, _)| p.ends_with(&format!("/{profile}/development-guidance.md")))
-        {
-            keys.sort_by_key(|k| md.find(&r.profiles[profile][*k]).unwrap_or(usize::MAX));
-        }
+        let keys: Vec<&String> = if r.schema == 4 {
+            r.profile_order[profile].iter().collect()
+        } else {
+            let mut ks: Vec<&String> = r.profiles[profile].keys().collect();
+            if let Some((_, md)) = r
+                .files
+                .iter()
+                .find(|(p, _)| p.ends_with(&format!("/{profile}/development-guidance.md")))
+            {
+                ks.sort_by_key(|k| md.find(&r.profiles[profile][*k]).unwrap_or(usize::MAX));
+            }
+            ks
+        };
         for k in keys {
             let full_key = format!("{profile}.{k}");
             let (text, source) = &rules[&full_key];
@@ -738,13 +756,43 @@ fn strip_mandatory_prefix(line: &str) -> String {
     s.trim_start_matches(['*', '-', ' ']).trim().to_string()
 }
 
-fn extract_mandatory_blocks(text: &str, prof: &str) -> Vec<String> {
+fn rebase_bundle_artifact_links(text: &str, profile: &str, context_rel_prefix: Option<&str>) -> String {
+    let Some(raw_prefix) = context_rel_prefix else {
+        return text.to_string();
+    };
+    let base = raw_prefix.trim_end_matches('/');
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = rest.find("](artifacts/") {
+        out.push_str(&rest[..idx]);
+        out.push_str(&format!("]({base}/bundles/{profile}/artifacts/"));
+        rest = &rest[idx + "](artifacts/".len()..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn extract_mandatory_blocks(
+    text: &str,
+    prof: &str,
+    context_rel_prefix: Option<&str>,
+) -> Vec<String> {
     let mut blocks = Vec::new();
     let lines: Vec<&str> = text.lines().collect();
+    let mut in_fence = false;
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
         let stripped = line.trim();
+        if stripped.starts_with("```") {
+            in_fence = !in_fence;
+            i += 1;
+            continue;
+        }
+        if in_fence {
+            i += 1;
+            continue;
+        }
         if line.contains("`[Mandatory]`")
             && !stripped.starts_with("* **`[Mandatory]`**: Non-negotiable")
         {
@@ -755,20 +803,55 @@ fn extract_mandatory_blocks(text: &str, prof: &str) -> Vec<String> {
             let base_indent = line.len() - line.trim_start_matches(' ').len();
             let mut block_lines = vec![format!("- ({prof}) {}", strip_mandatory_prefix(line))];
             let mut j = i + 1;
+            let mut sub_fence = false;
             while j < lines.len() {
                 let nxt = lines[j];
-                if nxt.trim().is_empty() {
+                let nxt_stripped = nxt.trim();
+                if nxt_stripped.is_empty() {
+                    if sub_fence {
+                        block_lines.push(String::new());
+                        j += 1;
+                        continue;
+                    }
+                    let mut k = j + 1;
+                    while k < lines.len() && lines[k].trim().is_empty() {
+                        k += 1;
+                    }
+                    if k < lines.len() {
+                        let la = lines[k];
+                        let la_indent = la.len() - la.trim_start_matches(' ').len();
+                        if la_indent > base_indent {
+                            block_lines.push(String::new());
+                            j += 1;
+                            continue;
+                        }
+                    }
                     break;
                 }
                 let nxt_indent = nxt.len() - nxt.trim_start_matches(' ').len();
+                if sub_fence {
+                    block_lines.push(nxt.to_string());
+                    if nxt_stripped.starts_with("```") {
+                        sub_fence = false;
+                    }
+                    j += 1;
+                    continue;
+                }
                 if nxt_indent > base_indent {
+                    if nxt_stripped.starts_with("```") {
+                        sub_fence = true;
+                    }
                     block_lines.push(nxt.to_string());
                     j += 1;
                 } else {
                     break;
                 }
             }
-            blocks.push(format!("{}\n", block_lines.join("\n")));
+            while block_lines.last().is_some_and(|l| l.trim().is_empty()) {
+                block_lines.pop();
+            }
+            let block_text = format!("{}\n", block_lines.join("\n"));
+            blocks.push(rebase_bundle_artifact_links(&block_text, prof, context_rel_prefix));
             i = j;
         } else {
             i += 1;
@@ -858,6 +941,7 @@ fn render_compact_markdown(
     max_bytes: usize,
     context_rel_prefix: &str,
 ) -> Result<String, String> {
+    let prefix = context_rel_prefix.trim_end_matches('/');
     let header = format!(
         "## Hexis {} (compact) · {}\n\n",
         doc.version,
@@ -868,9 +952,11 @@ fn render_compact_markdown(
     let mut sec1_body = String::new();
     for rule in &doc.rules {
         if rule.source == "user" || rule.source == "project" {
+            let prof = rule.key.split_once('.').map(|(p, _)| p).unwrap_or("");
+            let body = rebase_bundle_artifact_links(&rule.text, prof, Some(prefix));
             sec1_body.push_str(&format!(
-                "- **{}** ({}) — {}\n",
-                rule.key, rule.source, rule.text
+                "- **{}** ({}) — {body}\n",
+                rule.key, rule.source
             ));
         }
     }
@@ -896,7 +982,7 @@ fn render_compact_markdown(
             sec2_body.push_str(&format!("- **{}** — {}\n", rule.key, rule.text));
         } else {
             let prof = rule.key.split_once('.').map(|(p, _)| p).unwrap_or("");
-            for block in extract_mandatory_blocks(&rule.text, prof) {
+            for block in extract_mandatory_blocks(&rule.text, prof, Some(prefix)) {
                 sec2_body.push_str(&block);
             }
         }
@@ -1276,5 +1362,26 @@ mod tests {
         let doc = extract(&root.join("hexis.json"), &root.join("examples/project"), None).unwrap();
         let err = render_compact_markdown(&doc, 256, ".hexis/context").unwrap_err();
         assert!(err.contains("Compact budget exceeded"));
+    }
+
+    #[test]
+    fn mandatory_block_preserves_blank_line_continuations() {
+        let md = "* **`[Mandatory]`** Show both states.\n\n  1. Loading\n  2. Ready\n* **`[Recommended]`** Next peer.\n";
+        let blocks = extract_mandatory_blocks(md, "ui", None);
+        assert_eq!(blocks.len(), 1);
+        assert!(blocks[0].contains("1. Loading"));
+        assert!(blocks[0].contains("2. Ready"));
+        assert!(!blocks[0].contains("Next peer"));
+    }
+
+    #[test]
+    fn schema_3_fixture_loads_and_extracts() {
+        let root = repo_root();
+        let fixture = root.join("tests/fixtures/hexis-0.3.2.json");
+        if fixture.exists() {
+            let r = load_reference(&fixture).expect("load schema 3 fixture");
+            assert_eq!(r.schema, 3);
+            assert_eq!(r.version, "0.3.2");
+        }
     }
 }

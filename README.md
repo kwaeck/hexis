@@ -6,20 +6,35 @@ A versioned, data-only engineering reference packaged as plain JSON. Keep organi
 
 ## Quick start
 
-Follow the [5-minute hands-on walkthrough](QUICKSTART.md) (Hello World i18n API → customize library & drop-ins → extract LLM instructions → security scan & CycloneDX SBOM), or jump straight into the zero-dependency wizard:
+Follow the [5-minute hands-on walkthrough](QUICKSTART.md) (Hello World i18n API → customize library & drop-ins → extract LLM instructions → security scan & CycloneDX SBOM), or run the unified `hexis` CLI directly.
+
+> [!NOTE]
+> The PyPI package named `hexis` is an unrelated third-party project. Never run bare `uvx hexis` or `pip install hexis`. Install from a local wheel, a pinned Git tag, or a source checkout using the provisional distribution name `kwaeck-hexis`:
 
 ```bash
+# From a locally built wheel (works in any directory, offline)
+uv build --out-dir dist
+uvx --from "$(pwd)/dist/kwaeck_hexis-0.4.0-py3-none-any.whl" hexis init --project /path/to/your-repo
+
+# From a pinned Git release (once tag v0.4.0 is published)
+uvx --from git+https://github.com/kwaeck/hexis@v0.4.0 hexis init --project /path/to/your-repo
+
+# From a local source checkout (zero dependencies, Python 3.11+)
 python3 implementations/python/hexis_init.py --project /path/to/your-repo
 ```
 
-Or initialize non-interactively from a preset (use `--list` to see all presets and bundles):
+### CLI commands (`hexis`)
 
-```bash
-python3 implementations/python/hexis_init.py \
-  --project /path/to/your-repo \
-  --preset fastapi-vue3-fullstack \
-  --target all
-```
+| Command | Purpose |
+| :--- | :--- |
+| `hexis init` | Offline stack detection, preview (`--dry-run`), and safe project initialisation |
+| `hexis regenerate` | Recompile managed agent files & `.hexis/context/` from existing `.hexis.json` |
+| `hexis check` | Read-only drift check on managed blocks and context manifest |
+| `hexis extract` | Programmatic extraction (`--mode full\|compact`, `--max-bytes`, `--stats`, `--format json`) |
+| `hexis scan` | Stack-aware static security checks (`text`, `json`, `sarif`, `--strict`, `--run-auditors`) |
+| `hexis review` | Local grounded security review brief (no LLM call) |
+| `hexis sbom` | CycloneDX 1.5 SBOM (Cargo, uv, requirements, npm, pnpm, Yarn v1/Berry, Bun) with explicit coverage |
+| `hexis verify` | Run `hexis check` and `hexis scan` together for project CI |
 
 **Agent integration guides**: [Claude Code](integrations/claude.md) · [Codex](integrations/codex.md) · [Antigravity](integrations/antigravity.md) · [Security & SBOM](integrations/security-scanning.md) · [Overview](integrations/README.md)
 
@@ -42,7 +57,7 @@ Example for a Rust project
 
 ```json
 {
-  "version": "0.3.2",
+  "version": "0.4.0",
   "profiles": ["general", "rust"],
   "library": [
     "rust/*",
@@ -106,7 +121,7 @@ python3 verify.py
 
 `verify.py` checks reference integrity and cross-references (`check.py`), builds and tests the Rust extractor (`cargo test` + `cargo clippy`), and runs the Python acceptance and parity suite (`tests/test_hexis.py`).
 
-A document section has a stable override key while its heading remains unchanged. Check generated keys when renaming headings. Version changes must be reflected in `profiles.json`, `composable/manifest.yml`, `implementations/rust/Cargo.toml`, and the example pins. Schema 3 packages `files`, `library`, and `checks` directly in `hexis.json`.
+A document section has a stable override key while its heading remains unchanged. Check generated keys when renaming headings. Version changes must be reflected in `profiles.json`, `pyproject.toml`, `src/hexis/__init__.py`, `composable/manifest.yml`, `implementations/rust/Cargo.toml`, and the example pins. Schema 4 stores each compiled guidance section once (ordered by `profile_order`) alongside `files`, `library`, and `checks`; both Python and Rust extractors also retain a Schema 3 reader for `0.3.x` references.
 
 ## Publish and consume updates
 

@@ -1,20 +1,46 @@
-"""Build the data-only Hexis reference (Schema 3) from editable composable/, library/, and checks/ sources."""
+"""Build the data-only Hexis reference (Schema 4) from editable composable/, library/, and checks/ sources."""
 import json
 from pathlib import Path
 import re
 import sys
 
 root = Path(__file__).resolve().parent
-sys.path.insert(0, str(root / "implementations" / "python"))
-from hexis_extract import parse_yaml  # noqa: E402
+sys.path.insert(0, str(root / "src"))
+from hexis.core import parse_yaml  # noqa: E402
 
 IDENT_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}$")
 SCOPED_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,80}/[a-zA-Z0-9_-]{1,80}$")
 VALID_SEVERITIES = {"error", "warning", "info"}
 VALID_CHECK_KINDS = {"regex", "file_forbid", "manifest_forbid"}
+LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
 
-def validate_checks(checks: list[dict], valid_rules: set[str], valid_libs: set[str], valid_profiles: set[str]) -> list[dict]:
+def validate_mandatory_grammar(path: Path, text: str) -> None:
+    """Reject ambiguous `[Mandatory]` markers outside list items, legends, or fenced code blocks."""
+    in_fence = False
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or "`[Mandatory]`" not in line:
+            continue
+        # Allowed: list item (`*` or `-`) or prose intro listing all 4 normativity levels
+        if stripped.startswith("*") or stripped.startswith("-"):
+            continue
+        if "`[Recommended]`" in line and "`[Investigate]`" in line:
+            continue
+        raise ValueError(
+            f"Ambiguous `[Mandatory]` marker in {path}:{lineno} (must be a list item): {stripped!r}"
+        )
+
+
+def validate_checks(
+    checks: list[dict],
+    valid_rules: set[str],
+    valid_libs: set[str],
+    valid_profiles: set[str],
+) -> list[dict]:
     seen_ids: set[str] = set()
     validated: list[dict] = []
     lib_groups = {lib_id.split("/", 1)[0] for lib_id in valid_libs}
@@ -77,7 +103,11 @@ def build():
         if path.is_symlink():
             raise ValueError(path)
         if path.is_file() and path.suffix in {".md", ".yml"}:
-            files[path.relative_to(base).as_posix()] = path.read_text(encoding="utf-8")
+            rel = path.relative_to(base).as_posix()
+            # Schema 4: omit duplicated development-guidance.md from files (stored once in profiles + profile_order)
+            if rel.endswith("/development-guidance.md"):
+                continue
+            files[rel] = path.read_text(encoding="utf-8")
     ref["files"] = files
 
     lib_base = root / "library"
@@ -104,10 +134,25 @@ def build():
         library[entry_id] = parsed
     ref["library"] = library
 
+    # Preserve initial short rule keys per profile before appending doc-* sections
+    short_keys_by_profile = {p: sorted(m.keys()) for p, m in ref["profiles"].items()}
+    profile_order: dict[str, list[str]] = {}
+
     for path in sorted(base.glob("*/*/development-guidance.md")):
         name = path.parent.name
+        text = path.read_text(encoding="utf-8")
+        validate_mandatory_grammar(path, text)
+        # Validate bundle-local artifact links exist
+        for link in LINK_RE.findall(text):
+            if link.startswith(("http://", "https://", "#")):
+                continue
+            target = (path.parent / link.split("#", 1)[0]).resolve()
+            if not target.is_file():
+                raise ValueError(f"Broken link {link!r} in {path}")
+
         rules = ref["profiles"].setdefault(name, {})
-        sections = re.split(r"(?m)(?=^## )", path.read_text(encoding="utf-8"))
+        doc_keys: list[str] = []
+        sections = re.split(r"(?m)(?=^## )", text)
         for section in sections:
             if not section.strip():
                 continue
@@ -121,8 +166,20 @@ def build():
                 if key in rules:
                     raise ValueError((path, key))
             rules[key] = section.strip()
+            if key not in doc_keys:
+                doc_keys.append(key)
 
-    # Package and validate security checks from checks/
+        trailing_short = [k for k in short_keys_by_profile.get(name, []) if k not in doc_keys]
+        profile_order[name] = doc_keys + trailing_short
+
+    for p, m in ref["profiles"].items():
+        if p not in profile_order:
+            profile_order[p] = sorted(m.keys())
+        if len(profile_order[p]) != len(set(profile_order[p])) or set(profile_order[p]) != set(m.keys()):
+            raise ValueError(f"Inconsistent profile_order for {p}")
+
+    ref["profile_order"] = profile_order
+
     checks_base = root / "checks"
     raw_checks = []
     if checks_base.is_dir():
@@ -146,3 +203,6 @@ if __name__ == "__main__":
     if len(data) > 512 * 1024:
         raise ValueError(f"Release exceeds the 512 KiB offline reference limit ({len(data)} bytes)")
     (root / "hexis.json").write_bytes(data)
+    pkg_data = root / "src" / "hexis" / "data" / "hexis.json"
+    pkg_data.parent.mkdir(parents=True, exist_ok=True)
+    pkg_data.write_bytes(data)

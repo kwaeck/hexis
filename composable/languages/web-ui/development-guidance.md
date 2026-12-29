@@ -6,7 +6,7 @@ Engineering and UI guidelines for standalone Node.js web UI applications (local 
 
 ## 1. Runtime, Package Manager & Project Structure
 
-* **`[Mandatory]`** Detect and respect the project's lockfile (`pnpm-lock.yaml`, `package-lock.json`, `bun.lockb`, `yarn.lock`). Never mix package managers in the same repository, and pin the expected Node.js LTS version (`engines.node` in `package.json`).
+* **`[Mandatory]`** Detect and respect the project's lockfile (`pnpm-lock.yaml`, `package-lock.json`, `bun.lock` / legacy `bun.lockb`, `yarn.lock`). Never mix package managers in the same repository, and pin the expected Node.js LTS version (`engines.node` in `package.json`).
 * **`[Recommended]`** Use **TypeScript in strict mode** (`"strict": true`, `"noUncheckedIndexedAccess": true`) with ESM (`"type": "module"`). Avoid `any`; narrow untrusted payloads at HTTP/DOM boundaries with explicit schema validation.
 * **`[Recommended]`** Keep server, shared types/schemas, and browser UI cleanly separated so the application runs as a single self-contained Node process:
   ```text
