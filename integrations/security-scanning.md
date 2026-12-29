@@ -122,13 +122,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Fetch pinned Hexis release & standalone scanner
+        # Pin to a published release tag (or commit SHA) once published to https://github.com/kwaeck/hexis
         env:
-          HEXIS_REF: "v0.3.1"
+          HEXIS_REF: "v0.3.2"
         run: |
           mkdir -p .hexis-ci
-          curl -fsSL "https://raw.githubusercontent.com/<owner>/hexis/${HEXIS_REF}/hexis.json" -o .hexis-ci/hexis.json
-          curl -fsSL "https://raw.githubusercontent.com/<owner>/hexis/${HEXIS_REF}/implementations/python/hexis_extract.py" -o .hexis-ci/hexis_extract.py
-          curl -fsSL "https://raw.githubusercontent.com/<owner>/hexis/${HEXIS_REF}/implementations/python/hexis_scan.py" -o .hexis-ci/hexis_scan.py
+          curl -fsSL "https://raw.githubusercontent.com/kwaeck/hexis/${HEXIS_REF}/hexis.json" -o .hexis-ci/hexis.json
+          curl -fsSL "https://raw.githubusercontent.com/kwaeck/hexis/${HEXIS_REF}/implementations/python/hexis_extract.py" -o .hexis-ci/hexis_extract.py
+          curl -fsSL "https://raw.githubusercontent.com/kwaeck/hexis/${HEXIS_REF}/implementations/python/hexis_scan.py" -o .hexis-ci/hexis_scan.py
 
       - name: Run Hexis static security scan (SARIF)
         run: |

@@ -453,6 +453,21 @@ def extract(
         for name, p in _collect_dropins(artifact_dirs, (".md", ".yml", ".yaml", ".txt"))
     ]
 
+    # Collect bundled artifacts for active profiles so supplementary context links resolve
+    bundle_artifacts: dict[str, dict[str, str]] = {}
+    for profile in profiles:
+        bundle = registry["bundles"].get(profile)
+        if bundle is None:
+            continue
+        prefix = f"{bundle['rel_path']}/artifacts/"
+        arts = {
+            rel[len(prefix) :]: content
+            for rel, content in sorted(files.items())
+            if rel.startswith(prefix)
+        }
+        if arts:
+            bundle_artifacts[profile] = arts
+
     return {
         "version": ref["version"],
         "profiles": profiles,
@@ -460,6 +475,7 @@ def extract(
         "local_guidance": local_guidance,
         "library": library_entries,
         "local_artifacts": local_artifacts,
+        "_bundle_artifacts": bundle_artifacts,
     }
 
 
@@ -518,25 +534,60 @@ def _utf8_len(text: str) -> int:
     return len(text.encode("utf-8"))
 
 
+def _extract_mandatory_blocks(text: str, prof: str) -> list[str]:
+    """Extract complete mandatory Markdown list blocks including subordinate nested lists."""
+    blocks: list[str] = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        if "`[Mandatory]`" in line and not stripped.startswith("* **`[Mandatory]`**: Non-negotiable"):
+            # Skip prose-only legend sentences that merely list the four normativity levels
+            if not (stripped.startswith("*") or stripped.startswith("-")):
+                i += 1
+                continue
+            base_indent = len(line) - len(line.lstrip(" "))
+            block_lines = [f"- ({prof}) {_strip_mandatory_prefix(line)}"]
+            j = i + 1
+            while j < len(lines):
+                nxt = lines[j]
+                if not nxt.strip():
+                    break
+                nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                if nxt_indent > base_indent:
+                    block_lines.append(nxt)
+                    j += 1
+                else:
+                    break
+            blocks.append("\n".join(block_lines) + "\n")
+            i = j
+        else:
+            i += 1
+    return blocks
+
+
 def build_context_files(doc: dict[str, Any]) -> dict[str, str]:
     """Build deterministic on-demand supplementary Markdown files for .hexis/context/."""
     ctx: dict[str, str] = {}
 
-    # Bundles: full doc-* sections grouped by profile
+    # Bundles: full doc-* sections + bundled artifacts under bundles/<prof>/
     by_profile: dict[str, list[dict[str, str]]] = {}
     for rule in doc["rules"]:
         prof = rule["key"].split(".", 1)[0]
         if rule["short_key"].startswith("doc-"):
             by_profile.setdefault(prof, []).append(rule)
 
+    bundle_artifacts: dict[str, dict[str, str]] = doc.get("_bundle_artifacts") or {}
     for prof in doc["profiles"]:
         secs = by_profile.get(prof)
-        if not secs:
-            continue
-        parts = [f"<!-- Hexis {doc['version']} supplementary guidance: {prof} -->\n"]
-        for r in secs:
-            parts.append(f"\n<!-- {r['key']} ({r['source']}) -->\n{r['text']}\n")
-        ctx[f"bundles/{prof}.md"] = "".join(parts)
+        if secs:
+            parts = [f"<!-- Hexis {doc['version']} supplementary guidance: {prof} -->\n"]
+            for r in secs:
+                parts.append(f"\n<!-- {r['key']} ({r['source']}) -->\n{r['text']}\n")
+            ctx[f"bundles/{prof}/development-guidance.md"] = "".join(parts)
+        for art_name, art_content in sorted(bundle_artifacts.get(prof, {}).items()):
+            ctx[f"bundles/{prof}/artifacts/{art_name}"] = art_content
 
     # Library: full capability specs grouped by library group
     by_group: dict[str, list[dict[str, Any]]] = {}
@@ -601,7 +652,7 @@ def render_compact_markdown(
         sec1_lines.append(f"\n<!-- local:development-guidance.d/{item['name']} -->\n{item['text']}\n")
     sec1 = "### 1. Project overrides & local guidance\n\n" + "".join(sec1_lines) + "\n" if sec1_lines else ""
 
-    # 2. Applicable mandatory engineering constraints (MANDATORY)
+    # 2. Applicable mandatory engineering constraints (MANDATORY, full semantic blocks)
     sec2_lines: list[str] = []
     for rule in doc["rules"]:
         if rule["source"] in ("user", "project"):
@@ -610,20 +661,18 @@ def render_compact_markdown(
             sec2_lines.append(f"- **{rule['key']}** — {rule['text']}\n")
         else:
             prof = rule["key"].split(".", 1)[0]
-            for line in rule["text"].splitlines():
-                if "`[Mandatory]`" in line and not line.strip().startswith("* **`[Mandatory]`**: Non-negotiable"):
-                    sec2_lines.append(f"- ({prof}) {_strip_mandatory_prefix(line)}\n")
+            sec2_lines.extend(_extract_mandatory_blocks(rule["text"], prof))
     sec2 = "### 2. Mandatory engineering constraints\n\n" + "".join(sec2_lines) + "\n" if sec2_lines else ""
 
-    # 3. Mandatory & project-overridden software capabilities (MANDATORY)
+    # 3. Mandatory software capabilities (status == Mandatory ONLY; precedence != obligation)
     mandatory_libs = [
         e for e in doc["library"]
-        if e.get("status", "").lower() == "mandatory" or e.get("source") == "project"
+        if e.get("status", "").lower() == "mandatory"
     ]
-    recommended_libs = [
-        e for e in doc["library"]
-        if not (e.get("status", "").lower() == "mandatory" or e.get("source") == "project")
-    ]
+    recommended_libs = sorted(
+        [e for e in doc["library"] if e.get("status", "").lower() != "mandatory"],
+        key=lambda e: (0 if e.get("source") == "project" else 1),
+    )
     sec3_lines: list[str] = []
     for e in mandatory_libs:
         sec3_lines.append(
@@ -653,8 +702,8 @@ def render_compact_markdown(
         "Consult these local files on demand before working in the corresponding area:\n\n"
     ]
     for rel in sorted(ctx_files):
-        if rel.startswith("bundles/"):
-            bundle = rel[len("bundles/") : -3]
+        if rel.startswith("bundles/") and rel.endswith("/development-guidance.md"):
+            bundle = rel[len("bundles/") : -len("/development-guidance.md")]
             sec6_lines.append(
                 f"- **{bundle} guidance** (architecture, rationale, non-mandatory practices): `{context_rel_prefix}/{rel}`\n"
             )
@@ -695,8 +744,9 @@ def render_compact_markdown(
         footer_reserve = 96
         for e in recommended_libs:
             group = e["id"].split("/", 1)[0]
+            src_tag = f" ({e['source']})" if e.get("source") != "reference" else ""
             line = (
-                f"- **{e['id']}** · {e['capability']} ({e['status']}) — "
+                f"- **{e['id']}**{src_tag} · {e['capability']} ({e['status']}) — "
                 f"{e['approved_package_or_implementation']} "
                 f"(see `{context_rel_prefix}/library/{group}.md`)\n"
             )
@@ -859,7 +909,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.format == "json":
-        payload = dict(doc)
+        payload = {k: v for k, v in doc.items() if not k.startswith("_")}
         if args.mode == "compact":
             payload["mode"] = "compact"
             payload["rendered_bytes"] = _utf8_len(markdown)

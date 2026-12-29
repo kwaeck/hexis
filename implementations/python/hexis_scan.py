@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -39,21 +40,110 @@ SKIP_DIRS = {
     ".nuxt",
 }
 
+GENERATED_EXACT = {
+    "AGENTS.md",
+    ".claude/rules/hexis.md",
+    ".agents/rules/hexis.md",
+    "sbom.cdx.json",
+    "hexis-scan.sarif",
+    "security-review.md",
+}
+
+SOURCE_EXTS = {
+    ".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".vue", ".go", ".java", ".kt",
+    ".c", ".cc", ".cpp", ".h", ".hpp", ".cs", ".rb", ".php", ".sql", ".sh",
+}
+
+MANIFEST_NAMES = {
+    "Cargo.toml", "Cargo.lock", "pyproject.toml", "uv.lock", "package.json",
+    "package-lock.json", "pnpm-lock.yaml", "Dockerfile", "docker-compose.yml",
+    "docker-compose.yaml", ".hexis.json",
+}
+
 SEVERITY_RANK = {"error": 3, "warning": 2, "info": 1}
 SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
 VALID_SEVERITIES = set(SEVERITY_RANK.keys())
 VALID_KINDS = {"regex", "file_forbid", "manifest_forbid"}
 
+BOUNDARY_PATH_SIGNALS: list[tuple[str, str, int]] = [
+    ("main", "entry point", 4),
+    ("app", "application module", 3),
+    ("server", "server entry point", 4),
+    ("index", "entry point", 2),
+    ("router", "HTTP routing", 5),
+    ("route", "HTTP routing", 5),
+    ("api", "API boundary", 4),
+    ("endpoint", "API endpoint", 5),
+    ("handler", "request handler", 4),
+    ("view", "view/handler", 3),
+    ("controller", "controller", 4),
+    ("auth", "authentication/authorization", 6),
+    ("login", "authentication", 6),
+    ("session", "session handling", 5),
+    ("middleware", "middleware", 5),
+    ("security", "security logic", 6),
+    ("db", "database access", 4),
+    ("sql", "SQL/database", 4),
+    ("migration", "database migration", 3),
+    ("client", "external client", 4),
+    ("http", "HTTP client/server", 4),
+    ("config", "configuration", 3),
+    ("settings", "configuration", 3),
+    ("vault", "secrets/Vault", 5),
+    ("kafka", "messaging", 4),
+    ("consumer", "message consumer", 4),
+    ("producer", "message producer", 4),
+    ("service", "service layer", 3),
+]
 
-def _iter_project_files(project_dir: Path) -> list[Path]:
+BOUNDARY_CONTENT_SIGNALS: list[tuple[re.Pattern[str], str, int]] = [
+    (re.compile(r"@(app|router)\.(get|post|put|patch|delete|route)\s*\(|FastAPI\s*\(|APIRouter\s*\("), "HTTP route declaration", 7),
+    (re.compile(r"\b(Router::new|axum::|actix_web|HttpServer::new|app\.(get|post|put|delete)\s*\(|urlpatterns)\b"), "HTTP route declaration", 7),
+    (re.compile(r"\b(HTTPException|CORSMiddleware|Depends\s*\(|OAuth2|JWT|oidc|csrf|HttpOnly|SameSite|Authorization)\b", re.I), "auth/HTTP security boundary", 5),
+    (re.compile(r"\b(httpx\.|reqwest::|fetch\s*\(|axios\.|aiohttp\.|ureq::)\b"), "external HTTP call", 5),
+    (re.compile(r"\b(SELECT|INSERT|UPDATE|DELETE)\b.+\b(FROM|INTO|SET)\b|\bsqlx::|\brusqlite::|\bcursor\.execute\b", re.I), "database query", 5),
+    (re.compile(r"\b(subprocess\.|Command::new|os\.system|eval\s*\(|exec\s*\(|pickle\.loads|yaml\.load)\b"), "OS/deserialization boundary", 5),
+    (re.compile(r"\b(innerHTML|outerHTML|dangerouslySetInnerHTML|v-html|localStorage\.setItem)\b"), "DOM/browser storage sink", 5),
+    (re.compile(r"\b(BaseSettings|SecretStr|SecretString|os\.environ|env::var)\b"), "config/credential handling", 4),
+    (re.compile(r"\b(def |pub fn |export (default |async )?function )"), "public/module interface", 1),
+]
+
+
+def _validate_project_dir(project_dir: Path) -> None:
+    if not project_dir.exists():
+        raise hx.HexisError(f"Project directory does not exist: {project_dir}")
+    if not project_dir.is_dir():
+        raise hx.HexisError(f"Project path is not a directory: {project_dir}")
+    try:
+        next(project_dir.iterdir(), None)
+    except OSError as exc:
+        raise hx.HexisError(f"Project directory is not readable: {project_dir} ({exc})") from exc
+
+
+def _is_generated_hexis_path(rel_posix: str) -> bool:
+    return (
+        rel_posix in GENERATED_EXACT
+        or rel_posix.startswith(".hexis/context/")
+        or rel_posix.endswith(".sarif")
+    )
+
+
+def _iter_project_files(project_dir: Path) -> tuple[list[Path], int]:
+    """Return (files_to_scan, excluded_generated_count)."""
     files: list[Path] = []
+    excluded_generated = 0
     for path in sorted(project_dir.rglob("*")):
-        rel_parts = path.relative_to(project_dir).parts
+        rel = path.relative_to(project_dir)
+        rel_parts = rel.parts
         if any(part in SKIP_DIRS for part in rel_parts[:-1]):
             continue
         if path.is_file() and not path.is_symlink():
+            rel_posix = rel.as_posix()
+            if _is_generated_hexis_path(rel_posix):
+                excluded_generated += 1
+                continue
             files.append(path)
-    return files
+    return files, excluded_generated
 
 
 def _is_test_path(rel_posix: str) -> bool:
@@ -99,11 +189,6 @@ def _load_checks(
     project_checks_dir: Path,
     active_tags: set[str],
 ) -> list[dict[str, Any]]:
-    """Load checks with deterministic precedence:
-    1. Packaged checks from hexis.json["checks"]
-    2. Optional external --checks-dir
-    3. Project-local .hexis/checks.d/*.yml (highest precedence; supports disabled: true)
-    """
     by_id: dict[str, dict[str, Any]] = {}
 
     for chk in packaged_checks:
@@ -139,46 +224,71 @@ def _load_checks(
 def _run_checks(
     project_dir: Path,
     checks: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], int]:
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
     findings: list[dict[str, Any]] = []
-    files = _iter_project_files(project_dir)
+    files, excluded_generated = _iter_project_files(project_dir)
+
+    filename_checked = 0
+    content_inspected = 0
+    skipped_files = 0
+    unreadable_files = 0
+
+    has_file_forbid = any(c.get("kind") == "file_forbid" for c in checks)
 
     for path in files:
         rel_posix = path.relative_to(project_dir).as_posix()
         name = path.name
         is_test = _is_test_path(rel_posix)
+        if has_file_forbid:
+            filename_checked += 1
 
+        content_checks = [
+            chk for chk in checks
+            if chk.get("kind", "regex") in ("regex", "manifest_forbid")
+            and _matches_any_glob(rel_posix, name, chk.get("globs") or ["*"])
+            and not (chk.get("skip_tests") and is_test)
+        ]
+
+        # Run filename checks
         for chk in checks:
-            kind = chk.get("kind", "regex")
-            globs = chk.get("globs") or ["*"]
-            if not _matches_any_glob(rel_posix, name, globs):
-                continue
-            if chk.get("skip_tests") and is_test:
-                continue
+            if chk.get("kind") == "file_forbid":
+                globs = chk.get("globs") or ["*"]
+                if _matches_any_glob(rel_posix, name, globs) and not (chk.get("skip_tests") and is_test):
+                    findings.append(
+                        {
+                            "check_id": chk["id"],
+                            "severity": chk.get("severity", "warning"),
+                            "hexis_rule": chk.get("hexis_rule", ""),
+                            "file": rel_posix,
+                            "line": 1,
+                            "message": chk.get("message", "Forbidden file present."),
+                            "remediation": chk.get("remediation", ""),
+                            "snippet": name,
+                        }
+                    )
 
-            if kind == "file_forbid":
-                findings.append(
-                    {
-                        "check_id": chk["id"],
-                        "severity": chk.get("severity", "warning"),
-                        "hexis_rule": chk.get("hexis_rule", ""),
-                        "file": rel_posix,
-                        "line": 1,
-                        "message": chk.get("message", "Forbidden file present."),
-                        "remediation": chk.get("remediation", ""),
-                        "snippet": name,
-                    }
-                )
-            elif kind == "regex":
+        if not content_checks:
+            skipped_files += 1
+            continue
+
+        try:
+            raw_bytes = path.read_bytes()
+        except OSError:
+            unreadable_files += 1
+            continue
+
+        if len(raw_bytes) > 2 * 1024 * 1024 or b"\x00" in raw_bytes[:4096]:
+            skipped_files += 1
+            continue
+
+        text = raw_bytes.decode("utf-8", errors="ignore")
+        content_inspected += 1
+
+        for chk in content_checks:
+            kind = chk.get("kind", "regex")
+            if kind == "regex":
                 pattern = chk.get("pattern", "")
                 if not pattern:
-                    continue
-                try:
-                    raw_bytes = path.read_bytes()
-                    if len(raw_bytes) > 2 * 1024 * 1024 or b"\x00" in raw_bytes[:4096]:
-                        continue
-                    text = raw_bytes.decode("utf-8", errors="ignore")
-                except OSError:
                     continue
                 rx = re.compile(pattern)
                 ignore_marker = f"hexis-ignore: {chk['id']}"
@@ -200,10 +310,6 @@ def _run_checks(
                         )
             elif kind == "manifest_forbid":
                 forbidden = chk.get("packages") or []
-                try:
-                    text = path.read_text(encoding="utf-8", errors="ignore")
-                except OSError:
-                    continue
                 for pkg in forbidden:
                     pkg_rx = re.compile(rf"(?m)(^|\s|\"|'){re.escape(pkg)}(\s*=|\"|'|\s|$)")
                     for lineno, line in enumerate(text.splitlines(), start=1):
@@ -224,11 +330,18 @@ def _run_checks(
                             )
 
     findings.sort(key=lambda f: (-SEVERITY_RANK.get(f["severity"], 0), f["file"], f["line"], f["check_id"]))
-    return findings, len(files)
+    stats = {
+        "discovered_files": len(files),
+        "filename_checked_files": filename_checked,
+        "content_inspected_files": content_inspected,
+        "excluded_generated_files": excluded_generated,
+        "skipped_files": skipped_files,
+        "unreadable_files": unreadable_files,
+    }
+    return findings, stats
 
 
 def _run_native_auditors(project_dir: Path, active_profiles: set[str]) -> list[dict[str, Any]]:
-    """Invoke installed ecosystem security tools (non-fatal if absent)."""
     results: list[dict[str, Any]] = []
     candidates: list[tuple[str, list[str], bool]] = []
     if "rust" in active_profiles and (project_dir / "Cargo.lock").is_file():
@@ -242,7 +355,7 @@ def _run_native_auditors(project_dir: Path, active_profiles: set[str]) -> list[d
 
     for name, cmd, available in candidates:
         if not available:
-            results.append({"tool": name, "status": "skipped", "output": "not installed"})
+            results.append({"tool": name, "status": "not_installed", "output": "tool not found on PATH"})
             continue
         try:
             proc = subprocess.run(
@@ -262,36 +375,86 @@ def _run_native_auditors(project_dir: Path, active_profiles: set[str]) -> list[d
                     "output": combined[:4000],
                 }
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except subprocess.TimeoutExpired:
+            results.append({"tool": name, "status": "timeout", "output": "auditor timed out after 60s"})
+        except OSError as exc:
             results.append({"tool": name, "status": "error", "output": str(exc)})
     return results
 
 
-def _discover_boundary_files(project_dir: Path) -> list[str]:
-    boundary_keywords = (
-        "auth", "login", "session", "route", "router", "api",
-        "handler", "middleware", "security", "db", "sql", "migration", "vault",
-    )
-    found: list[str] = []
-    for path in _iter_project_files(project_dir):
+def _discover_review_scope(project_dir: Path, max_files: int = 20) -> dict[str, Any]:
+    """Discover and rank application boundary files, excluding generated Hexis context."""
+    files, excluded_generated = _iter_project_files(project_dir)
+    scored_source: list[tuple[int, str, list[str]]] = []
+    manifests: list[str] = []
+
+    for path in files:
         rel = path.relative_to(project_dir).as_posix()
-        if _is_test_path(rel):
+        if rel.startswith(".hexis/"):
             continue
-        lower = rel.lower()
-        if any(k in lower for k in boundary_keywords):
-            found.append(rel)
-    return found[:30]
+        name = path.name
+        if name in MANIFEST_NAMES or name.startswith("requirements"):
+            manifests.append(rel)
+            continue
+        if path.suffix.lower() not in SOURCE_EXTS or _is_test_path(rel):
+            continue
+
+        score = 0
+        reasons: list[str] = []
+        lower_rel = rel.lower()
+        for kw, label, weight in BOUNDARY_PATH_SIGNALS:
+            if kw in lower_rel:
+                score += weight
+                if label not in reasons:
+                    reasons.append(label)
+
+        try:
+            raw = path.read_bytes()
+            if len(raw) <= 512 * 1024 and b"\x00" not in raw[:2048]:
+                text = raw.decode("utf-8", errors="ignore")
+                for rx, label, weight in BOUNDARY_CONTENT_SIGNALS:
+                    if rx.search(text):
+                        score += weight
+                        if label not in reasons:
+                            reasons.append(label)
+        except OSError:
+            reasons.append("unreadable")
+
+        if not reasons:
+            reasons.append("application source")
+        scored_source.append((score, rel, reasons))
+
+    scored_source.sort(key=lambda item: (-item[0], item[1]))
+
+    # Small projects: include every application source file so nothing relevant is missed
+    if len(scored_source) <= 15:
+        included = scored_source
+        omitted = 0
+    else:
+        included = scored_source[:max_files]
+        omitted = len(scored_source) - len(included)
+
+    return {
+        "priority_files": [{"file": rel, "score": sc, "reasons": rs} for sc, rel, rs in included],
+        "omitted_source_files": omitted,
+        "total_source_files": len(scored_source),
+        "manifests": sorted(manifests),
+        "excluded_generated_files": excluded_generated,
+    }
 
 
 def _render_text(
     status: str,
     active_checks: int,
-    inspected_files: int,
+    stats: dict[str, int],
     findings: list[dict[str, Any]],
     auditors: list[dict[str, Any]],
 ) -> str:
     lines: list[str] = [
-        f"hexis-scan: {status} ({len(findings)} findings, {active_checks} active checks, {inspected_files} files inspected)."
+        f"hexis-scan: {status} ({len(findings)} findings, {active_checks} active checks, "
+        f"{stats['content_inspected_files']} files content-inspected, "
+        f"{stats['discovered_files']} discovered, {stats['skipped_files']} skipped, "
+        f"{stats['excluded_generated_files']} generated excluded, {stats['unreadable_files']} unreadable)."
     ]
     for f in findings:
         rule_ref = f" -> {f['hexis_rule']}" if f["hexis_rule"] else ""
@@ -304,7 +467,7 @@ def _render_text(
         lines.append("\nEcosystem auditors:")
         for a in auditors:
             lines.append(f"  - {a['tool']}: {a['status']}")
-            if a["status"] in ("findings", "error") and a.get("output"):
+            if a["status"] in ("findings", "error", "timeout") and a.get("output"):
                 lines.append(f"    {a['output'].splitlines()[0][:140]}")
     return "\n".join(lines) + "\n"
 
@@ -313,7 +476,7 @@ def _render_sarif(
     findings: list[dict[str, Any]],
     version: str,
     active_checks: int,
-    inspected_files: int,
+    stats: dict[str, int],
 ) -> dict[str, Any]:
     rules_map: dict[str, dict[str, Any]] = {}
     results = []
@@ -353,10 +516,7 @@ def _render_sarif(
                         "rules": list(rules_map.values()),
                     }
                 },
-                "properties": {
-                    "activeChecks": active_checks,
-                    "inspectedFiles": inspected_files,
-                },
+                "properties": {"activeChecks": active_checks, **stats},
                 "results": results,
             }
         ],
@@ -366,9 +526,9 @@ def _render_sarif(
 def _render_review_prompt(
     doc: dict[str, Any],
     active_checks: int,
-    inspected_files: int,
+    stats: dict[str, int],
     findings: list[dict[str, Any]],
-    boundary_files: list[str],
+    scope: dict[str, Any],
 ) -> str:
     out: list[str] = [
         "# Hexis Security Review Brief\n\n",
@@ -377,26 +537,40 @@ def _render_review_prompt(
         f"- **Hexis version**: `{doc['version']}`\n",
         f"- **Active profiles**: {', '.join(doc['profiles'])}\n",
         f"- **Selected library entries**: {len(doc['library'])}\n",
-        f"- **Static scan coverage**: {active_checks} active checks across {inspected_files} files\n\n",
-        "## 1. Active Mandatory Security Constraints\n\n",
+        f"- **Static scan coverage**: {active_checks} active checks; "
+        f"{stats['content_inspected_files']} content-inspected, {stats['discovered_files']} discovered, "
+        f"{stats['skipped_files']} skipped, {stats['excluded_generated_files']} generated Hexis files excluded, "
+        f"{stats['unreadable_files']} unreadable\n\n",
     ]
-    mandatory_lines = []
+
+    if doc["local_guidance"]:
+        out.append("## 1. Project-Specific Guidance & Contracts\n\n")
+        for item in doc["local_guidance"]:
+            out.append(f"<!-- local:development-guidance.d/{item['name']} -->\n{item['text']}\n\n")
+
+    out.append("## 2. Active Mandatory Security & Engineering Constraints\n\n")
+    mandatory_blocks: list[str] = []
     for rule in doc["rules"]:
-        for line in rule["text"].splitlines():
-            if "`[Mandatory]`" in line and not line.strip().startswith("* **`[Mandatory]`**: Non-negotiable"):
-                mandatory_lines.append(f"- ({rule['key']}) {hx._strip_mandatory_prefix(line)}")
+        if rule["source"] in ("user", "project"):
+            mandatory_blocks.append(f"- **{rule['key']}** ({rule['source']}) — {rule['text']}\n")
+        elif rule["short_key"].startswith("doc-"):
+            prof = rule["key"].split(".", 1)[0]
+            mandatory_blocks.extend(hx._extract_mandatory_blocks(rule["text"], prof))
     for entry in doc["library"]:
-        if entry.get("status", "").lower() == "mandatory" or entry.get("source") == "project":
-            mandatory_lines.append(
-                f"- ({entry['id']}) **{entry['capability']}**: {entry['approved_package_or_implementation']}"
+        if entry.get("status", "").lower() == "mandatory":
+            mandatory_blocks.append(
+                f"- ({entry['id']}, {entry['source']}) **{entry['capability']}**: {entry['approved_package_or_implementation']}\n"
             )
             for r in entry.get("rules", []):
-                mandatory_lines.append(f"  - {r}")
-    out.extend(f"{m}\n" for m in mandatory_lines) if mandatory_lines else out.append("- (No explicit [Mandatory] rules found.)\n")
+                mandatory_blocks.append(f"  - {r}\n")
+    if mandatory_blocks:
+        out.extend(mandatory_blocks)
+    else:
+        out.append("- (No explicit [Mandatory] rules found.)\n")
 
-    out.append("\n## 2. Static Scan Findings\n\n")
+    out.append("\n## 3. Static Scan Findings\n\n")
     if not findings:
-        out.append("No static pattern findings. Proceed directly to semantic review of boundary files.\n")
+        out.append("No static pattern findings. Proceed directly to semantic review of the application files below.\n")
     else:
         for f in findings:
             out.append(
@@ -404,13 +578,28 @@ def _render_review_prompt(
                 f"{f['message']} — *Fix*: {f['remediation']}\n"
             )
 
-    out.append("\n## 3. Priority Boundary Files to Inspect\n\n")
-    if boundary_files:
-        for bf in boundary_files:
-            out.append(f"- `{bf}`\n")
+    out.append("\n## 4. Application Files to Inspect\n\n")
+    if scope["priority_files"]:
+        for item in scope["priority_files"]:
+            reasons = ", ".join(item["reasons"])
+            out.append(f"- `{item['file']}` ({reasons})\n")
+        if scope["omitted_source_files"]:
+            out.append(
+                f"\n*Note*: {scope['omitted_source_files']} additional application source files were omitted due to the review list limit.\n"
+            )
     else:
-        out.append("- Inspect HTTP routes, authentication/session middleware, database queries, and subprocess calls.\n")
+        out.append("- No application source files were discovered in this directory.\n")
 
+    if scope["manifests"]:
+        out.append("\n### Dependency Manifests & Configuration\n\n")
+        for mf in scope["manifests"]:
+            out.append(f"- `{mf}`\n")
+
+    out.append(
+        "\n## 5. Review Scope & Limitations\n\n"
+        "- Generated Hexis context and agent instruction files were excluded from application review targets.\n"
+        "- Static checks cover known syntax sinks and secret patterns only; they do not verify runtime authorization, business logic, or transitive CVE exposure (run `hexis_scan.py sbom` with an external vulnerability scanner for CVEs).\n"
+    )
     return "".join(out)
 
 
@@ -536,7 +725,7 @@ def generate_sbom(project_dir: Path, doc: dict[str, Any] | None) -> dict[str, An
         "version": 1,
         "metadata": {
             "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "tools": [{"name": "hexis-scan", "version": doc["version"] if doc else "0.3.1"}],
+            "tools": [{"name": "hexis-scan", "version": doc["version"] if doc else "0.3.2"}],
             "component": {
                 "type": "application",
                 "name": project_dir.resolve().name,
@@ -595,6 +784,7 @@ def main(argv: list[str] | None = None) -> int:
     user_cfg = None if args.no_user_config else hx.default_user_config()
 
     try:
+        _validate_project_dir(args.project)
         ref = hx.load_reference(args.reference)
         doc = hx.extract(args.reference, args.project, user_cfg)
     except (hx.HexisError, OSError, json.JSONDecodeError) as exc:
@@ -632,12 +822,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    findings, inspected_files = _run_checks(args.project, checks)
+    findings, stats = _run_checks(args.project, checks)
     auditors = _run_native_auditors(args.project, set(doc["profiles"])) if args.run_auditors else []
-    auditor_failed = any(a.get("status") in ("findings", "error") for a in auditors)
+    auditor_failed = any(a.get("status") in ("findings", "error", "timeout") for a in auditors)
 
     if not checks:
         status = "no_applicable_checks"
+    elif stats["unreadable_files"] > 0:
+        status = "incomplete"
+    elif stats["discovered_files"] == 0:
+        status = "empty_scope"
     elif findings or auditor_failed:
         status = "findings"
     else:
@@ -650,7 +844,8 @@ def main(argv: list[str] | None = None) -> int:
                 "version": doc["version"],
                 "profiles": doc["profiles"],
                 "active_checks": len(checks),
-                "inspected_files": inspected_files,
+                "inspected_files": stats["content_inspected_files"],
+                "stats": stats,
                 "findings": findings,
                 "auditors": auditors,
             },
@@ -659,21 +854,23 @@ def main(argv: list[str] | None = None) -> int:
         ) + "\n"
     elif args.format == "sarif":
         rendered = json.dumps(
-            _render_sarif(findings, doc["version"], len(checks), inspected_files),
+            _render_sarif(findings, doc["version"], len(checks), stats),
             indent=2,
             ensure_ascii=False,
         ) + "\n"
     elif args.format == "review-prompt":
-        boundary_files = _discover_boundary_files(args.project)
-        rendered = _render_review_prompt(doc, len(checks), inspected_files, findings, boundary_files)
+        scope = _discover_review_scope(args.project)
+        rendered = _render_review_prompt(doc, len(checks), stats, findings, scope)
     else:
-        rendered = _render_text(status, len(checks), inspected_files, findings, auditors)
+        rendered = _render_text(status, len(checks), stats, findings, auditors)
 
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
     else:
         sys.stdout.write(rendered)
 
+    if status == "incomplete":
+        return 2
     if args.fail_on != "none":
         threshold = SEVERITY_RANK[args.fail_on]
         if auditor_failed or any(SEVERITY_RANK.get(f["severity"], 0) >= threshold for f in findings):

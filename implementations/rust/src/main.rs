@@ -76,6 +76,7 @@ struct BundleMeta {
 
 struct BundleEntry {
     meta: BundleMeta,
+    rel_path: String,
     manifest_index: usize,
     layer_order: i32,
 }
@@ -137,6 +138,8 @@ struct ExtractedDoc {
     local_guidance: Vec<DropInFile>,
     library: Vec<LibraryEntry>,
     local_artifacts: Vec<DropInFile>,
+    #[serde(skip_serializing)]
+    bundle_artifacts: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 #[derive(Serialize)]
@@ -271,6 +274,7 @@ fn load_registry(r: &Reference) -> Result<Registry, String> {
             b.id,
             BundleEntry {
                 meta,
+                rel_path: b.path,
                 manifest_index: idx,
                 layer_order: order,
             },
@@ -632,6 +636,22 @@ fn extract(
         });
     }
 
+    let mut bundle_artifacts: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for profile in &profiles {
+        if let Some(bundle) = registry.bundles.get(profile) {
+            let prefix = format!("{}/artifacts/", bundle.rel_path);
+            let mut arts = BTreeMap::new();
+            for (rel, content) in &r.files {
+                if let Some(art_name) = rel.strip_prefix(&prefix) {
+                    arts.insert(art_name.to_string(), content.clone());
+                }
+            }
+            if !arts.is_empty() {
+                bundle_artifacts.insert(profile.clone(), arts);
+            }
+        }
+    }
+
     Ok(ExtractedDoc {
         version: r.version,
         profiles,
@@ -639,6 +659,7 @@ fn extract(
         local_guidance,
         library,
         local_artifacts,
+        bundle_artifacts,
     })
 }
 
@@ -717,6 +738,45 @@ fn strip_mandatory_prefix(line: &str) -> String {
     s.trim_start_matches(['*', '-', ' ']).trim().to_string()
 }
 
+fn extract_mandatory_blocks(text: &str, prof: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let stripped = line.trim();
+        if line.contains("`[Mandatory]`")
+            && !stripped.starts_with("* **`[Mandatory]`**: Non-negotiable")
+        {
+            if !(stripped.starts_with('*') || stripped.starts_with('-')) {
+                i += 1;
+                continue;
+            }
+            let base_indent = line.len() - line.trim_start_matches(' ').len();
+            let mut block_lines = vec![format!("- ({prof}) {}", strip_mandatory_prefix(line))];
+            let mut j = i + 1;
+            while j < lines.len() {
+                let nxt = lines[j];
+                if nxt.trim().is_empty() {
+                    break;
+                }
+                let nxt_indent = nxt.len() - nxt.trim_start_matches(' ').len();
+                if nxt_indent > base_indent {
+                    block_lines.push(nxt.to_string());
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            blocks.push(format!("{}\n", block_lines.join("\n")));
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    blocks
+}
+
 fn build_context_files(doc: &ExtractedDoc) -> BTreeMap<String, String> {
     let mut ctx = BTreeMap::new();
 
@@ -734,7 +794,12 @@ fn build_context_files(doc: &ExtractedDoc) -> BTreeMap<String, String> {
             for r in secs {
                 body.push_str(&format!("\n<!-- {} ({}) -->\n{}\n", r.key, r.source, r.text));
             }
-            ctx.insert(format!("bundles/{prof}.md"), body);
+            ctx.insert(format!("bundles/{prof}/development-guidance.md"), body);
+        }
+        if let Some(arts) = doc.bundle_artifacts.get(prof.as_str()) {
+            for (art_name, art_content) in arts {
+                ctx.insert(format!("bundles/{prof}/artifacts/{art_name}"), art_content.clone());
+            }
         }
     }
 
@@ -821,7 +886,7 @@ fn render_compact_markdown(
         format!("### 1. Project overrides & local guidance\n\n{sec1_body}\n")
     };
 
-    // 2. Mandatory engineering constraints
+    // 2. Mandatory engineering constraints (full semantic blocks)
     let mut sec2_body = String::new();
     for rule in &doc.rules {
         if rule.source == "user" || rule.source == "project" {
@@ -831,12 +896,8 @@ fn render_compact_markdown(
             sec2_body.push_str(&format!("- **{}** — {}\n", rule.key, rule.text));
         } else {
             let prof = rule.key.split_once('.').map(|(p, _)| p).unwrap_or("");
-            for line in rule.text.lines() {
-                if line.contains("`[Mandatory]`")
-                    && !line.trim().starts_with("* **`[Mandatory]`**: Non-negotiable")
-                {
-                    sec2_body.push_str(&format!("- ({prof}) {}\n", strip_mandatory_prefix(line)));
-                }
+            for block in extract_mandatory_blocks(&rule.text, prof) {
+                sec2_body.push_str(&block);
             }
         }
     }
@@ -846,17 +907,18 @@ fn render_compact_markdown(
         format!("### 2. Mandatory engineering constraints\n\n{sec2_body}\n")
     };
 
-    // 3. Mandatory & project-overridden software capabilities
+    // 3. Mandatory software capabilities (status == Mandatory ONLY; precedence != obligation)
     let mandatory_libs: Vec<&LibraryEntry> = doc
         .library
         .iter()
-        .filter(|e| e.status.eq_ignore_ascii_case("mandatory") || e.source == "project")
+        .filter(|e| e.status.eq_ignore_ascii_case("mandatory"))
         .collect();
-    let recommended_libs: Vec<&LibraryEntry> = doc
+    let mut recommended_libs: Vec<&LibraryEntry> = doc
         .library
         .iter()
-        .filter(|e| !(e.status.eq_ignore_ascii_case("mandatory") || e.source == "project"))
+        .filter(|e| !e.status.eq_ignore_ascii_case("mandatory"))
         .collect();
+    recommended_libs.sort_by_key(|e| if e.source == "project" { 0 } else { 1 });
 
     let mut sec3_body = String::new();
     for e in &mandatory_libs {
@@ -904,10 +966,11 @@ fn render_compact_markdown(
         String::from("Consult these local files on demand before working in the corresponding area:\n\n");
     for rel in ctx_files.keys() {
         if let Some(rest) = rel.strip_prefix("bundles/") {
-            let bundle = rest.strip_suffix(".md").unwrap_or(rest);
-            sec6_body.push_str(&format!(
-                "- **{bundle} guidance** (architecture, rationale, non-mandatory practices): `{context_rel_prefix}/{rel}`\n"
-            ));
+            if let Some(bundle) = rest.strip_suffix("/development-guidance.md") {
+                sec6_body.push_str(&format!(
+                    "- **{bundle} guidance** (architecture, rationale, non-mandatory practices): `{context_rel_prefix}/{rel}`\n"
+                ));
+            }
         } else if let Some(rest) = rel.strip_prefix("library/") {
             let group = rest.strip_suffix(".md").unwrap_or(rest);
             let prefix = format!("{group}/");
@@ -953,8 +1016,13 @@ fn render_compact_markdown(
         let footer_reserve = 96usize;
         for e in recommended_libs {
             let group = e.id.split_once('/').map(|(g, _)| g).unwrap_or("");
+            let src_tag = if e.source != "reference" {
+                format!(" ({})", e.source)
+            } else {
+                String::new()
+            };
             let line = format!(
-                "- **{}** · {} ({}) — {} (see `{context_rel_prefix}/library/{group}.md`)\n",
+                "- **{}**{src_tag} · {} ({}) — {} (see `{context_rel_prefix}/library/{group}.md`)\n",
                 e.id, e.capability, e.status, e.approved_package_or_implementation
             );
             if remaining >= footer_reserve && line.len() <= remaining - footer_reserve {

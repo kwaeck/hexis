@@ -42,7 +42,7 @@ Example for a Rust project
 
 ```json
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "profiles": ["general", "rust"],
   "library": [
     "rust/*",

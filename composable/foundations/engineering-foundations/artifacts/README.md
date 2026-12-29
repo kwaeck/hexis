@@ -1,6 +1,6 @@
 # Engineering Foundations — Artifacts
 
-Reusable templates and checklists referenced by [development-guidance.md](../development-guidance.md) and [solution-catalogue.yml](../solution-catalogue.yml).
+Reusable templates and checklists referenced by [development-guidance.md](../development-guidance.md).
 
 ## Available Artifacts
 

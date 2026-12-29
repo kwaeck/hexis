@@ -1,48 +1,53 @@
 # Integrating Hexis with Codex
 
-Codex automatically reads `AGENTS.md` from the repository root (walking up from the working directory).
+Codex automatically reads `AGENTS.md` from the repository root (walking up from the working directory) and defaults to a combined project instruction budget of 32 KiB.
 
-## Generate `AGENTS.md`
+## Initialise a Managed `AGENTS.md` (Recommended)
 
-From your project root:
+Use `hexis_init.py` to generate `.hexis.json`, `.hexis/context/` (on-demand guidance), and a compact (≤ 24 KiB) managed block inside `AGENTS.md`:
+
+```bash
+python3 /path/to/hexis/implementations/python/hexis_init.py \
+  --reference /path/to/hexis/hexis.json \
+  --project . \
+  --preset python-fastapi-service \
+  --target codex
+```
+
+Any handwritten content already in `AGENTS.md` outside `<!-- HEXIS:START --> ... <!-- HEXIS:END -->` is preserved automatically.
+
+## Regenerate After Config or Drop-In Changes
+
+Keep project-specific notes either outside the managed block in `AGENTS.md` or in `.hexis/development-guidance.d/*.md`. Recompile without resetting `.hexis.json`:
+
+```bash
+python3 /path/to/hexis/implementations/python/hexis_init.py \
+  --reference /path/to/hexis/hexis.json \
+  --project . \
+  --regenerate \
+  --target codex
+```
+
+## CI Drift Check
+
+Verify that the managed block in `AGENTS.md` and `.hexis/context/` match `.hexis.json` (ignoring handwritten content outside the managed block):
+
+```bash
+python3 /path/to/hexis/implementations/python/hexis_init.py \
+  --reference /path/to/hexis/hexis.json \
+  --project . \
+  --check \
+  --target codex
+```
+
+## Programmatic Full Extraction
+
+For bounded experiment runners that manage context explicitly without the 32 KiB limit, invoke `hexis_extract.py` (Python) or `hexis-extract` (Rust) directly with `--mode full`:
 
 ```bash
 python3 /path/to/hexis/implementations/python/hexis_extract.py \
   --reference /path/to/hexis/hexis.json \
   --project . \
   --no-user-config \
-  --output AGENTS.md
-```
-
-Using the Rust binary instead:
-
-```bash
-hexis-extract \
-  --reference /path/to/hexis/hexis.json \
-  --project . \
-  --no-user-config \
-  --output AGENTS.md
-```
-
-## Combining with Hand-Written Project Notes
-
-Keep project-specific Codex notes in `.hexis/development-guidance.d/90-codex-notes.md` instead of editing the generated `AGENTS.md` directly. Every time you regenerate `AGENTS.md`, your local drop-ins are appended in deterministic lexical order.
-
-## Interactive Setup
-
-Use the Hexis wizard to pick your stack and generate `.hexis.json`, `.hexis/`, and `AGENTS.md` in one step:
-
-```bash
-python3 /path/to/hexis/implementations/python/hexis_init.py \
-  --project . \
-  --target codex
-```
-
-## Optional CI Drift Check
-
-```bash
-diff -u AGENTS.md <(python3 /path/to/hexis/implementations/python/hexis_extract.py \
-  --reference /path/to/hexis/hexis.json \
-  --project . \
-  --no-user-config)
+  --mode full
 ```

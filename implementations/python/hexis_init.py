@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Safe, idempotent Hexis project initializer and regenerator (Schema 3)."""
+"""Safe, atomic, idempotent Hexis project initializer, regenerator, and drift checker (Schema 3)."""
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
@@ -27,6 +28,15 @@ MANAGED_RE = re.compile(
     r"<!-- HEXIS:START[^\n]*-->\n.*?\n<!-- HEXIS:END -->",
     re.DOTALL,
 )
+ANTIGRAVITY_FRONTMATTER = "---\ntrigger: always_on\n---\n\n"
+CONTEXT_MANIFEST = ".managed-files.json"
+
+
+def _wrapper_overhead(target_keys: list[str]) -> int:
+    base = len(f"{MANAGED_START}\n\n{MANAGED_END}\n".encode("utf-8"))
+    if "antigravity" in target_keys:
+        base += len(ANTIGRAVITY_FRONTMATTER.encode("utf-8"))
+    return base
 
 
 def _library_groups(ref: dict[str, Any]) -> dict[str, list[str]]:
@@ -184,21 +194,48 @@ def _wrap_managed(body: str) -> str:
     return f"{MANAGED_START}\n{body.rstrip()}\n{MANAGED_END}"
 
 
+def _preflight_paths(
+    project_dir: Path,
+    dirs_to_create: list[Path],
+    files_to_write: list[Path],
+) -> None:
+    """Detect any incompatible filesystem objects before touching disk."""
+    if project_dir.exists() and not project_dir.is_dir():
+        raise hx.HexisError(f"Project path exists and is not a directory: {project_dir}")
+
+    check_dirs: set[Path] = set(dirs_to_create)
+    for f in files_to_write:
+        check_dirs.add(f.parent)
+        if f.exists() and f.is_dir():
+            raise hx.HexisError(f"Target file path is an existing directory: {f}")
+
+    # Check every path component from project_dir down to each required directory
+    resolved_root = project_dir.resolve() if project_dir.exists() else project_dir
+    for d in sorted(check_dirs):
+        cur = project_dir
+        try:
+            rel = d.relative_to(project_dir)
+        except ValueError:
+            rel = d.resolve().relative_to(resolved_root)
+        for part in rel.parts:
+            cur = cur / part
+            if cur.exists() and not cur.is_dir():
+                raise hx.HexisError(
+                    f"Cannot create directory {d}: conflicting non-directory exists at {cur}"
+                )
+
+
 def _plan_target_content(
     dest: Path,
     key: str,
     markdown: str,
     force: bool,
 ) -> tuple[str, str]:
-    """Return (action, final_content) without mutating disk.
-
-    Preserves handwritten content outside the managed block unless --force is set.
-    """
     managed = _wrap_managed(markdown)
     if not dest.exists() or force:
         action = "overwrite" if dest.exists() else "create"
         if key == "antigravity":
-            return action, f"---\ntrigger: always_on\n---\n\n{managed}\n"
+            return action, f"{ANTIGRAVITY_FRONTMATTER}{managed}\n"
         return action, f"{managed}\n"
 
     existing = dest.read_text(encoding="utf-8")
@@ -207,7 +244,6 @@ def _plan_target_content(
         action = "unchanged" if updated == existing else "update-managed"
         return action, updated
 
-    # Existing handwritten file without Hexis markers: preserve handwritten text and append managed block
     sep = "\n\n" if existing.strip() else ""
     base = existing.rstrip("\n")
     return "append-managed", f"{base}{sep}{managed}\n"
@@ -219,15 +255,14 @@ def _validate_with_candidate_config(
     candidate_config: dict[str, Any] | None,
     mode: str,
     max_bytes: int | None,
+    wrapper_overhead: int,
 ) -> tuple[dict[str, Any], str, dict[str, str]]:
-    """Validate config, extract doc, and render output completely in memory before any writes."""
     if candidate_config is not None:
         with tempfile.TemporaryDirectory() as td:
             staging = Path(td)
             (staging / ".hexis.json").write_text(
                 json.dumps(candidate_config, indent=2) + "\n", encoding="utf-8"
             )
-            # Symlink-free read of existing .hexis/ overlays if present
             existing_ext = project_dir / ".hexis"
             if existing_ext.is_dir():
                 for sub in ("library", "development-guidance.d", "artifacts.d"):
@@ -244,22 +279,64 @@ def _validate_with_candidate_config(
         doc = hx.extract(reference_path, project_dir, user_config_path=None)
 
     if mode == "compact":
-        budget = max_bytes if max_bytes is not None else hx.DEFAULT_COMPACT_BUDGET
-        markdown = hx.render_compact_markdown(doc, max_bytes=budget)
+        total_budget = max_bytes if max_bytes is not None else hx.DEFAULT_COMPACT_BUDGET
+        body_budget = total_budget - wrapper_overhead
+        if body_budget <= 0:
+            raise hx.HexisError(
+                f"Budget {total_budget} bytes is smaller than managed wrapper overhead ({wrapper_overhead} bytes)"
+            )
+        markdown = hx.render_compact_markdown(doc, max_bytes=body_budget)
         ctx_files = hx.build_context_files(doc)
     else:
         markdown = hx.render_markdown(doc)
-        if max_bytes is not None and len(markdown.encode("utf-8")) > max_bytes:
+        total_size = len(markdown.encode("utf-8")) + wrapper_overhead
+        if max_bytes is not None and total_size > max_bytes:
             raise hx.HexisError(
-                f"Full output ({len(markdown.encode('utf-8'))} UTF-8 bytes) exceeds --max-bytes ({max_bytes})"
+                f"Full output with wrapper ({total_size} UTF-8 bytes) exceeds --max-bytes ({max_bytes})"
             )
         ctx_files = {}
     return doc, markdown, ctx_files
 
 
+def _atomic_write(dest: Path, content: str) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".hexis-tmp-", dir=str(dest.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_path, dest)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _read_managed_context_manifest(ctx_dir: Path) -> set[str]:
+    mf = ctx_dir / CONTEXT_MANIFEST
+    if not mf.is_file():
+        return set()
+    try:
+        data = json.loads(mf.read_text(encoding="utf-8"))
+        return set(data) if isinstance(data, list) else set()
+    except (OSError, json.JSONDecodeError):
+        return set()
+
+
+def _prune_empty_dirs(root: Path) -> None:
+    if not root.is_dir():
+        return
+    for p in sorted(root.rglob("*"), key=lambda x: len(x.parts), reverse=True):
+        if p.is_dir():
+            try:
+                p.rmdir()
+            except OSError:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Safe, idempotent Hexis project initializer and instruction regenerator."
+        description="Safe, atomic, idempotent Hexis project initializer, regenerator, and drift checker."
     )
     parser.add_argument(
         "--reference",
@@ -267,17 +344,17 @@ def main(argv: list[str] | None = None) -> int:
         default=REPO_ROOT / "hexis.json",
         help="Path to hexis.json reference file",
     )
-    parser.add_argument(
-        "--project",
-        type=Path,
-        default=Path("."),
-        help="Target project directory",
-    )
+    parser.add_argument("--project", type=Path, default=Path("."), help="Target project directory")
     parser.add_argument("--list", action="store_true", help="List available presets, bundles, and library groups")
     parser.add_argument(
         "--regenerate",
         action="store_true",
         help="Recompile agent instructions and .hexis/context/ from existing .hexis.json without resetting it",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify managed agent files and .hexis/context/ match current config (exit 1 on drift; implies --regenerate)",
     )
     parser.add_argument("--preset", type=str, default=None, help="Preset ID from manifest.yml")
     parser.add_argument("--profiles", type=str, default=None, help="Comma-separated profile/bundle IDs")
@@ -302,7 +379,7 @@ def main(argv: list[str] | None = None) -> int:
         "--max-bytes",
         type=int,
         default=None,
-        help=f"Maximum UTF-8 byte budget (default: {hx.DEFAULT_COMPACT_BUDGET} in compact mode)",
+        help=f"Maximum UTF-8 byte budget including wrappers (default: {hx.DEFAULT_COMPACT_BUDGET} in compact mode)",
     )
     parser.add_argument(
         "--target",
@@ -321,6 +398,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Validate configuration and print planned changes without modifying any files",
     )
     args = parser.parse_args(argv)
+    if args.check:
+        args.regenerate = True
 
     try:
         ref = hx.load_reference(args.reference)
@@ -376,56 +455,142 @@ def main(argv: list[str] | None = None) -> int:
             if library:
                 candidate_config["library"] = library
 
-        # Validate everything in memory BEFORE touching any file on disk
+        target_keys = [] if target == "none" else (list(TARGETS.keys()) if target == "all" else [target])
+        overhead = _wrapper_overhead(target_keys) if target_keys else 0
+
+        # 1. Validate config, extraction, and budget completely in memory
         doc, markdown, ctx_files = _validate_with_candidate_config(
             args.reference,
             project_dir,
             candidate_config,
             args.mode,
             args.max_bytes,
+            overhead,
         )
+
+        # 2. Preflight ALL directories and target files before writing a single byte
+        ext_root = project_dir / ".hexis"
+        ctx_dir = ext_root / "context"
+        dirs_to_create = [
+            ext_root / "library/local",
+            ext_root / "development-guidance.d",
+            ext_root / "artifacts.d",
+        ]
+        files_to_write: list[Path] = []
+        if candidate_config is not None:
+            files_to_write.append(config_path)
+        for rel in ctx_files:
+            files_to_write.append(ctx_dir / rel)
+        if ctx_files:
+            files_to_write.append(ctx_dir / CONTEXT_MANIFEST)
+        for key in target_keys:
+            files_to_write.append(project_dir / TARGETS[key])
+
+        _preflight_paths(project_dir, dirs_to_create, files_to_write)
+
+        # 3. Plan target file contents
+        planned_targets: list[tuple[Path, str, str]] = []
+        for key in target_keys:
+            dest = project_dir / TARGETS[key]
+            action, content = _plan_target_content(dest, key, markdown, force=args.force)
+            planned_targets.append((dest, action, content))
     except hx.HexisError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    # Plan all target writes
-    target_keys = [] if target == "none" else (list(TARGETS.keys()) if target == "all" else [target])
-    planned_targets: list[tuple[Path, str, str]] = []
-    for key in target_keys:
-        dest = project_dir / TARGETS[key]
-        action, content = _plan_target_content(dest, key, markdown, force=args.force)
-        planned_targets.append((dest, action, content))
+    # Drift-check mode (--check)
+    if args.check:
+        drifted: list[str] = []
+        for dest, action, _ in planned_targets:
+            if action != "unchanged":
+                drifted.append(f"{dest} ({action})")
+        for rel, content in sorted(ctx_files.items()):
+            cpath = ctx_dir / rel
+            if not cpath.is_file() or cpath.read_text(encoding="utf-8") != content:
+                drifted.append(f"{cpath} (outdated)")
+        prev_managed = _read_managed_context_manifest(ctx_dir)
+        for obsolete in sorted(prev_managed - set(ctx_files.keys())):
+            if (ctx_dir / obsolete).exists():
+                drifted.append(f"{ctx_dir / obsolete} (obsolete)")
+        if drifted:
+            print("Hexis drift detected:", file=sys.stderr)
+            for item in drifted:
+                print(f"  - {item}", file=sys.stderr)
+            return 1
+        print(f"Hexis {ref['version']} is up to date ({len(planned_targets)} targets checked).")
+        return 0
+
+    prev_managed = _read_managed_context_manifest(ctx_dir)
+    obsolete_ctx = sorted(prev_managed - set(ctx_files.keys()))
 
     if args.dry_run:
-        print(f"[dry-run] Hexis {ref['version']} ({args.mode} mode, {len(markdown.encode('utf-8'))} UTF-8 bytes)")
+        print(f"[dry-run] Hexis {ref['version']} ({args.mode} mode, {len(markdown.encode('utf-8'))} body bytes)")
         if candidate_config is not None:
             cfg_action = "overwrite" if config_path.exists() else "create"
             print(f"  [{cfg_action}] {config_path}")
         else:
             print(f"  [keep]      {config_path}")
         if ctx_files:
-            print(f"  [write]     {project_dir / '.hexis/context'} ({len(ctx_files)} supplementary files)")
+            print(f"  [write]     {ctx_dir} ({len(ctx_files)} supplementary files)")
+        for obs in obsolete_ctx:
+            print(f"  [remove]    {ctx_dir / obs}")
         for dest, action, _ in planned_targets:
             print(f"  [{action:14s}] {dest}")
         return 0
 
-    # Perform writes only after full validation succeeded
-    project_dir.mkdir(parents=True, exist_ok=True)
-    ext_root = project_dir / ".hexis"
-    for sub in ("library/local", "development-guidance.d", "artifacts.d"):
-        (ext_root / sub).mkdir(parents=True, exist_ok=True)
+    # 4. Perform atomic writes with rollback if any unexpected OS error occurs
+    backups: list[tuple[Path, bytes | None]] = []
+    created_dirs: list[Path] = []
+    try:
+        for d in [project_dir, *dirs_to_create]:
+            if not d.exists():
+                d.mkdir(parents=True, exist_ok=True)
+                created_dirs.append(d)
 
-    if candidate_config is not None:
-        config_path.write_text(json.dumps(candidate_config, indent=2) + "\n", encoding="utf-8")
+        if candidate_config is not None:
+            backups.append((config_path, config_path.read_bytes() if config_path.exists() else None))
+            _atomic_write(config_path, json.dumps(candidate_config, indent=2) + "\n")
 
-    if ctx_files:
-        ctx_dir = ext_root / "context"
-        hx.write_context_files(ctx_dir, ctx_files)
+        for rel, content in sorted(ctx_files.items()):
+            dest = ctx_dir / rel
+            backups.append((dest, dest.read_bytes() if dest.exists() else None))
+            _atomic_write(dest, content)
 
-    for dest, action, content in planned_targets:
-        if action != "unchanged":
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
+        # Remove obsolete Hexis-managed context files (never touch unrelated user files)
+        for obs in obsolete_ctx:
+            obs_path = ctx_dir / obs
+            if obs_path.is_file():
+                backups.append((obs_path, obs_path.read_bytes()))
+                obs_path.unlink()
+        if ctx_files or prev_managed:
+            mf_path = ctx_dir / CONTEXT_MANIFEST
+            backups.append((mf_path, mf_path.read_bytes() if mf_path.exists() else None))
+            _atomic_write(mf_path, json.dumps(sorted(ctx_files.keys()), indent=2) + "\n")
+            _prune_empty_dirs(ctx_dir)
+
+        for dest, action, content in planned_targets:
+            if action != "unchanged":
+                backups.append((dest, dest.read_bytes() if dest.exists() else None))
+                _atomic_write(dest, content)
+    except OSError as exc:
+        # Roll back all modified/created files in reverse order
+        for path, old_bytes in reversed(backups):
+            try:
+                if old_bytes is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(old_bytes)
+            except OSError:
+                pass
+        for d in reversed(created_dirs):
+            _prune_empty_dirs(d)
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+        print(f"error: write failed and changes were rolled back: {exc}", file=sys.stderr)
+        return 1
 
     verb = "Regenerated" if args.regenerate else "Initialized"
     print(f"{verb} Hexis {ref['version']} in {project_dir} ({args.mode} mode, {len(markdown.encode('utf-8'))} bytes)")
@@ -433,7 +598,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  Profiles: {', '.join(doc['profiles'])}")
     print(f"  Library:  {len(doc['library'])} entries selected")
     if ctx_files:
-        print(f"  Context:  {ext_root / 'context'} ({len(ctx_files)} on-demand files)")
+        print(f"  Context:  {ctx_dir} ({len(ctx_files)} on-demand files)")
+    if obsolete_ctx:
+        print(f"  Removed:  {len(obsolete_ctx)} obsolete context file(s)")
     for dest, action, _ in planned_targets:
         print(f"  Output:   {dest} ({action})")
     return 0

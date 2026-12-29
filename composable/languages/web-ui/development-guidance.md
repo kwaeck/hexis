@@ -60,12 +60,7 @@ This section applies only when the application owns a Node.js HTTP server. A bro
 
 ## 5. Mandatory UI State Coverage
 
-* **`[Mandatory]`** Every data-driven view or async action must explicitly render and handle all five UI states (see [artifacts/ui-workflow-and-verification.md](artifacts/ui-workflow-and-verification.md)):
-  1. **Loading**: Clear spinner, progress indicator, or skeleton placeholder (disable duplicate submissions while in flight).
-  2. **Empty**: Helpful empty state explaining why nothing is shown and offering a primary next action.
-  3. **Partial**: Graceful degradation when optional fields or secondary panels fail to load.
-  4. **Error**: Actionable inline error banner or toast with a retry option — never silent console-only failures or blank screens.
-  5. **Success**: Active populated UI state.
+* **`[Mandatory]`** Follow `ui-foundations` five-state coverage (Loading, Empty, Partial, Error with retry, Success) on every data-driven web view or async action, disabling duplicate submissions while requests are in flight and rendering actionable inline/toast error feedback (see [artifacts/ui-workflow-and-verification.md](artifacts/ui-workflow-and-verification.md)).
 
 ---
 

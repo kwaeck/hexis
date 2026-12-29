@@ -1,7 +1,7 @@
 # Hexis Composable Bundle Registry & Compatibility Manifest
 schema_version: "1.0"
 name: "hexis"
-version: "0.3.1"
+version: "0.3.2"
 
 layers:
   - id: "foundation"

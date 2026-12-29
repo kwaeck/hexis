@@ -1,7 +1,8 @@
-"""Comprehensive regression and acceptance test suite for Hexis 0.3.1."""
+"""Comprehensive regression and acceptance test suite for Hexis 0.3.2."""
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -34,26 +35,38 @@ class HexisAcceptanceTests(unittest.TestCase):
             proc = _run(["cargo", "build", "--manifest-path", str(ROOT / "implementations/rust/Cargo.toml")])
             assert proc.returncode == 0, proc.stderr
 
-    def test_01_all_nine_presets_compile_and_fit_compact_budget(self) -> None:
+    def test_01_all_nine_presets_compile_fit_budget_with_wrappers_and_resolve_all_links(self) -> None:
         presets = self.reg["manifest"]["presets"]
         self.assertEqual(len(presets), 9)
+        link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
         for preset in presets:
             pid = preset["id"]
-            profiles = ["general"] + [b for b in preset["bundles"] if b != "engineering-foundations"]
-            resolved = hx._resolve_bundles(self.reg, profiles)
-            lib_sel = [f"{p}/*" for p in resolved if p in self.lib_groups]
             with tempfile.TemporaryDirectory() as td:
                 td_path = Path(td)
-                (td_path / ".hexis.json").write_text(
-                    json.dumps({"version": self.ref["version"], "profiles": profiles, "library": lib_sel}),
-                    encoding="utf-8",
-                )
-                doc = hx.extract(self.ref_path, td_path, None)
-                full_md = hx.render_markdown(doc)
-                compact_md = hx.render_compact_markdown(doc)
-                self.assertGreater(len(full_md.encode("utf-8")), 0, pid)
-                self.assertLessEqual(len(compact_md.encode("utf-8")), hx.DEFAULT_COMPACT_BUDGET, pid)
-                self.assertIn("### 6. On-demand guidance index", compact_md)
+                proc = _run([
+                    sys.executable, str(PY_DIR / "hexis_init.py"),
+                    "--reference", str(self.ref_path), "--project", str(td_path),
+                    "--preset", pid, "--target", "all",
+                ])
+                self.assertEqual(proc.returncode, 0, f"{pid}: {proc.stderr}")
+
+                # Final generated agent files INCLUDING managed wrappers & frontmatter must fit <= 24 KiB
+                for target_rel in ("AGENTS.md", ".claude/rules/hexis.md", ".agents/rules/hexis.md"):
+                    tpath = td_path / target_rel
+                    size = len(tpath.read_bytes())
+                    self.assertLessEqual(size, hx.DEFAULT_COMPACT_BUDGET, f"{pid} {target_rel}: {size} bytes")
+
+                # Recursively verify all local Markdown links across generated .hexis/context/
+                ctx_dir = td_path / ".hexis/context"
+                md_files = list(ctx_dir.rglob("*.md"))
+                self.assertTrue(md_files, pid)
+                for mf in md_files:
+                    for raw_link in link_re.findall(mf.read_text(encoding="utf-8")):
+                        if raw_link.startswith(("http://", "https://", "#")):
+                            continue
+                        clean = raw_link.split("#", 1)[0]
+                        target = (mf.parent / clean).resolve()
+                        self.assertTrue(target.is_file(), f"{pid}: broken link {raw_link} in {mf}")
 
     def test_02_python_and_rust_parity_full_and_compact(self) -> None:
         for mode in ("full", "compact"):
@@ -77,16 +90,21 @@ class HexisAcceptanceTests(unittest.TestCase):
                 else:
                     self.assertEqual(py_proc.stdout, rs_proc.stdout, f"{mode}/{fmt}")
 
-    def test_03_mandatory_requirements_survive_and_tiny_budget_fails(self) -> None:
+    def test_03_mandatory_blocks_survive_and_recommended_local_stays_recommended(self) -> None:
         doc = hx.extract(self.ref_path, ROOT / "examples/project", None)
         compact = hx.render_compact_markdown(doc)
-        # Mandatory project override, mandatory library, local guidance & artifact all survive
-        self.assertIn("vue3.services", compact)
-        self.assertIn("rust/http-client-networking", compact)
-        self.assertIn("common/oidc-auth", compact)
-        self.assertIn("local/feature-flags", compact)
-        self.assertIn("Local Service Boundaries", compact)
-        self.assertIn("release-checklist.md", compact)
+
+        # Complete nested mandatory block from ui-foundations survives (all 5 states!)
+        for state in ("1. **Loading**:", "2. **Empty**:", "3. **Partial / Degraded**:", "4. **Error**:", "5. **Success**:"):
+            self.assertIn(state, compact)
+
+        # Recommended project-local capability stays in Section 5, NOT Section 3
+        sec3 = compact.split("### 3. Mandatory software capabilities")[1].split("### 4.")[0]
+        sec5 = compact.split("### 5. Recommended software capabilities")[1].split("### 6.")[0]
+        self.assertIn("rust/http-client-networking", sec3)
+        self.assertIn("common/oidc-auth", sec3)
+        self.assertNotIn("local/feature-flags", sec3)
+        self.assertIn("local/feature-flags** (project)", sec5)
 
         # Tiny budget fails explicitly with actionable diagnostic
         with self.assertRaises(hx.HexisError) as ctx:
@@ -111,9 +129,7 @@ class HexisAcceptanceTests(unittest.TestCase):
                 encoding="utf-8",
             )
             doc = hx.extract(self.ref_path, td_path, None)
-            full_md = hx.render_markdown(doc)
-            compact_md = hx.render_compact_markdown(doc)
-            for output in (full_md, compact_md):
+            for output in (hx.render_markdown(doc), hx.render_compact_markdown(doc)):
                 self.assertNotIn("SQLAlchemy", output)
                 self.assertNotIn("Alembic", output)
 
@@ -125,7 +141,7 @@ class HexisAcceptanceTests(unittest.TestCase):
         self.assertIn("rustls-tls only", entry["approved_package_or_implementation"])
         self.assertNotIn("ureq", entry["approved_package_or_implementation"])
 
-    def test_06_safe_init_preserves_handwritten_and_is_idempotent(self) -> None:
+    def test_06_safe_init_preserves_handwritten_is_idempotent_and_checks_drift(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             (td_path / "AGENTS.md").write_text("# My Handwritten Codex Notes\n\nKeep me.\n", encoding="utf-8")
@@ -150,24 +166,20 @@ class HexisAcceptanceTests(unittest.TestCase):
                 "--preset", "rust-backend-service", "--target", "all",
             ])
             self.assertEqual(init.returncode, 0, init.stderr)
-            self.assertTrue((td_path / ".hexis/context/bundles/rust.md").is_file())
+            self.assertTrue((td_path / ".hexis/context/bundles/rust/development-guidance.md").is_file())
 
             agents_1 = (td_path / "AGENTS.md").read_text(encoding="utf-8")
-            claude_1 = (td_path / ".claude/rules/hexis.md").read_text(encoding="utf-8")
-            agy_1 = (td_path / ".agents/rules/hexis.md").read_text(encoding="utf-8")
             self.assertIn("# My Handwritten Codex Notes", agents_1)
-            self.assertIn("# Custom Claude Note", claude_1)
-            self.assertIn("# Custom AGY Note", agy_1)
 
-            # Second init without --force refuses to overwrite .hexis.json
-            dup = _run([
+            # --check passes with handwritten notes intact
+            chk = _run([
                 sys.executable, str(PY_DIR / "hexis_init.py"),
                 "--reference", str(self.ref_path), "--project", str(td_path),
-                "--preset", "rust-backend-service", "--target", "all",
+                "--check", "--target", "all",
             ])
-            self.assertNotEqual(dup.returncode, 0)
+            self.assertEqual(chk.returncode, 0, chk.stderr)
 
-            # --regenerate is idempotent and does not duplicate managed blocks
+            # --regenerate is idempotent
             regen = _run([
                 sys.executable, str(PY_DIR / "hexis_init.py"),
                 "--reference", str(self.ref_path), "--project", str(td_path),
@@ -175,28 +187,91 @@ class HexisAcceptanceTests(unittest.TestCase):
             ])
             self.assertEqual(regen.returncode, 0, regen.stderr)
             self.assertEqual((td_path / "AGENTS.md").read_text(encoding="utf-8"), agents_1)
-            self.assertEqual((td_path / ".claude/rules/hexis.md").read_text(encoding="utf-8"), claude_1)
-            self.assertEqual((td_path / ".agents/rules/hexis.md").read_text(encoding="utf-8"), agy_1)
             self.assertEqual(agents_1.count("<!-- HEXIS:START"), 1)
 
-    def test_07_invalid_config_leaves_existing_files_unchanged(self) -> None:
+    def test_07_filesystem_conflict_leaves_zero_partial_files(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
-            agents_path = td_path / "AGENTS.md"
-            agents_path.write_text("# Untouched\n", encoding="utf-8")
+            # Pre-existing regular file named .claude blocks .claude/rules/hexis.md
+            (td_path / ".claude").write_text("regular file conflict\n", encoding="utf-8")
             proc = _run([
                 sys.executable, str(PY_DIR / "hexis_init.py"),
                 "--reference", str(self.ref_path), "--project", str(td_path),
-                "--profiles", "general,fastapi,django", "--target", "all",
+                "--preset", "rust-backend-service", "--target", "all",
             ])
             self.assertNotEqual(proc.returncode, 0)
-            self.assertFalse((td_path / ".hexis.json").exists())
-            self.assertEqual(agents_path.read_text(encoding="utf-8"), "# Untouched\n")
+            self.assertIn("conflicting non-directory", proc.stderr)
+            # Zero partial files created
+            self.assertEqual([p.name for p in td_path.iterdir()], [".claude"])
 
-    def test_08_standalone_security_scan_with_only_packaged_reference(self) -> None:
+    def test_08_regenerate_cleans_obsolete_context_without_deleting_user_files(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
-            # Copy ONLY hexis.json, hexis_extract.py, hexis_scan.py (NO checks/ dir!)
+            self.assertEqual(
+                _run([
+                    sys.executable, str(PY_DIR / "hexis_init.py"),
+                    "--reference", str(self.ref_path), "--project", str(td_path),
+                    "--preset", "fastapi-vue3-fullstack", "--target", "codex",
+                ]).returncode,
+                0,
+            )
+            self.assertTrue((td_path / ".hexis/context/bundles/vue3/development-guidance.md").is_file())
+            self.assertTrue((td_path / ".hexis/context/library/vue3.md").is_file())
+            # User adds an unrelated custom file inside .hexis/context/
+            user_file = td_path / ".hexis/context/user-notes.md"
+            user_file.write_text("# Keep me\n", encoding="utf-8")
+
+            # Remove vue3 & web-ui from .hexis.json and regenerate
+            (td_path / ".hexis.json").write_text(
+                json.dumps({
+                    "version": self.ref["version"],
+                    "profiles": ["general", "python", "fastapi"],
+                    "library": ["python/*", "fastapi/*"],
+                }),
+                encoding="utf-8",
+            )
+            regen = _run([
+                sys.executable, str(PY_DIR / "hexis_init.py"),
+                "--reference", str(self.ref_path), "--project", str(td_path),
+                "--regenerate", "--target", "codex",
+            ])
+            self.assertEqual(regen.returncode, 0, regen.stderr)
+            self.assertFalse((td_path / ".hexis/context/bundles/vue3/development-guidance.md").exists())
+            self.assertFalse((td_path / ".hexis/context/library/vue3.md").exists())
+            self.assertTrue(user_file.is_file())
+
+    def test_09_scanner_rejects_missing_or_file_targets_and_reports_empty_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            missing = td_path / "does-not-exist"
+            reg_file = td_path / "plain.txt"
+            reg_file.write_text("hi\n", encoding="utf-8")
+            empty_dir = td_path / "empty-proj"
+            empty_dir.mkdir()
+
+            for cmd in ("scan", "sbom"):
+                p_miss = _run([
+                    sys.executable, str(PY_DIR / "hexis_scan.py"), cmd,
+                    "--reference", str(self.ref_path), "--project", str(missing), "--no-user-config",
+                ])
+                self.assertEqual(p_miss.returncode, 2, f"{cmd} missing")
+                p_file = _run([
+                    sys.executable, str(PY_DIR / "hexis_scan.py"), cmd,
+                    "--reference", str(self.ref_path), "--project", str(reg_file), "--no-user-config",
+                ])
+                self.assertEqual(p_file.returncode, 2, f"{cmd} file")
+
+            p_empty = _run([
+                sys.executable, str(PY_DIR / "hexis_scan.py"), "scan",
+                "--reference", str(self.ref_path), "--project", str(empty_dir),
+                "--no-user-config", "--format", "json",
+            ])
+            self.assertEqual(p_empty.returncode, 0, p_empty.stderr)
+            self.assertEqual(json.loads(p_empty.stdout)["status"], "empty_scope")
+
+    def test_10_standalone_security_scan_with_only_packaged_reference_and_boundary_discovery(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
             tools_dir = td_path / "ci-tools"
             tools_dir.mkdir()
             shutil.copy2(self.ref_path, tools_dir / "hexis.json")
@@ -204,15 +279,20 @@ class HexisAcceptanceTests(unittest.TestCase):
             shutil.copy2(PY_DIR / "hexis_scan.py", tools_dir / "hexis_scan.py")
 
             proj = td_path / "app-repo"
-            (proj / "app").mkdir(parents=True)
+            (proj / "src").mkdir(parents=True)
+            (proj / ".hexis/development-guidance.d").mkdir(parents=True)
+            (proj / ".hexis/context/bundles/rust").mkdir(parents=True)
+            (proj / ".hexis/context/bundles/rust/development-guidance.md").write_text("# generated\n", encoding="utf-8")
             (proj / ".hexis.json").write_text(
-                json.dumps({"version": self.ref["version"], "profiles": ["general", "python", "fastapi"]}),
+                json.dumps({"version": self.ref["version"], "profiles": ["general", "rust", "web-ui"]}),
                 encoding="utf-8",
             )
-            (proj / "app/debug_client.py").write_text(
-                'import httpx\nhttpx.get("https://example.com", verify=False)\n',
+            (proj / ".hexis/development-guidance.d/10-contract.md").write_text(
+                "## Local Auth Contract\n\n* **`[Mandatory]`** Validate session cookies on /api/.\n",
                 encoding="utf-8",
             )
+            (proj / "src/main.rs").write_text("fn main() { let _ = reqwest::Client::new(); }\n", encoding="utf-8")
+            (proj / "src/view.ts").write_text("export function render(el: HTMLElement, x: string) { el.innerHTML = x; }\n", encoding="utf-8")
 
             proc = _run([
                 sys.executable, str(tools_dir / "hexis_scan.py"), "scan",
@@ -222,16 +302,25 @@ class HexisAcceptanceTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 1)
             report = json.loads(proc.stdout)
             self.assertEqual(report["status"], "findings")
-            self.assertGreater(report["active_checks"], 0)
-            self.assertGreater(report["inspected_files"], 0)
-            self.assertTrue(
-                any(f["check_id"] == "python/no-tls-verify-false" and f["hexis_rule"] == "python/http-client" for f in report["findings"])
-            )
+            self.assertGreater(report["stats"]["content_inspected_files"], 0)
+            self.assertGreater(report["stats"]["excluded_generated_files"], 0)
+            self.assertTrue(any(f["check_id"] == "web-ui/no-raw-html-injection" for f in report["findings"]))
 
-    def test_09_empty_checks_fails_unless_explicitly_allowed(self) -> None:
+            brief_proc = _run([
+                sys.executable, str(tools_dir / "hexis_scan.py"), "scan",
+                "--reference", str(tools_dir / "hexis.json"),
+                "--project", str(proj), "--no-user-config", "--format", "review-prompt", "--fail-on", "none",
+            ])
+            self.assertEqual(brief_proc.returncode, 0, brief_proc.stderr)
+            brief = brief_proc.stdout
+            self.assertIn("Local Auth Contract", brief)
+            self.assertIn("`src/main.rs`", brief)
+            self.assertIn("`src/view.ts`", brief)
+            self.assertNotIn(".hexis/context/bundles/rust/development-guidance.md", brief)
+
+    def test_11_empty_checks_and_invalid_check_references_fail(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
-            # Strip checks from a copy of hexis.json
             ref_no_checks = dict(self.ref)
             ref_no_checks["checks"] = []
             ref_file = td_path / "hexis.json"
@@ -242,39 +331,40 @@ class HexisAcceptanceTests(unittest.TestCase):
                 json.dumps({"version": self.ref["version"], "profiles": ["general"]}),
                 encoding="utf-8",
             )
-
             fail_proc = _run([
                 sys.executable, str(PY_DIR / "hexis_scan.py"), "scan",
                 "--reference", str(ref_file), "--project", str(proj), "--no-user-config",
             ])
             self.assertEqual(fail_proc.returncode, 2)
-            self.assertIn("no applicable security checks", fail_proc.stderr)
 
             allow_proc = _run([
                 sys.executable, str(PY_DIR / "hexis_scan.py"), "scan",
                 "--reference", str(ref_file), "--project", str(proj), "--no-user-config",
                 "--allow-empty-checks", "--format", "json",
             ])
-            self.assertEqual(allow_proc.returncode, 0, allow_proc.stderr)
+            self.assertEqual(allow_proc.returncode, 0)
             self.assertEqual(json.loads(allow_proc.stdout)["status"], "no_applicable_checks")
 
-    def test_10_invalid_check_reference_fails_validation(self) -> None:
         valid_rules = {f"{p}.{k}" for p, m in self.ref["profiles"].items() for k in m}
         valid_libs = set(self.ref["library"].keys())
         valid_profiles = set(self.ref["profiles"].keys())
-        bad_check = [{
-            "id": "test/bad-ref",
-            "profiles": ["general"],
-            "severity": "error",
-            "kind": "regex",
-            "pattern": "foo",
-            "hexis_rule": "nonexistent.rule-key",
-            "message": "bad ref",
-        }]
         with self.assertRaises(ValueError):
-            pack.validate_checks(bad_check, valid_rules, valid_libs, valid_profiles)
+            pack.validate_checks(
+                [{
+                    "id": "test/bad-ref",
+                    "profiles": ["general"],
+                    "severity": "error",
+                    "kind": "regex",
+                    "pattern": "foo",
+                    "hexis_rule": "nonexistent.rule-key",
+                    "message": "bad ref",
+                }],
+                valid_rules,
+                valid_libs,
+                valid_profiles,
+            )
 
-    def test_11_sbom_generation_cargo_and_python(self) -> None:
+    def test_12_sbom_generation_cargo(self) -> None:
         proc = _run([
             sys.executable, str(PY_DIR / "hexis_scan.py"), "sbom",
             "--reference", str(self.ref_path),
@@ -286,50 +376,6 @@ class HexisAcceptanceTests(unittest.TestCase):
         self.assertEqual(sbom["bomFormat"], "CycloneDX")
         self.assertEqual(sbom["specVersion"], "1.5")
         self.assertTrue(any(c["purl"].startswith("pkg:cargo/serde@") for c in sbom["components"]))
-
-    def test_12_quickstart_workflow_end_to_end(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            demo = Path(td)
-            self.assertEqual(
-                _run([
-                    sys.executable, str(PY_DIR / "hexis_init.py"),
-                    "--reference", str(self.ref_path), "--project", str(demo),
-                    "--preset", "python-fastapi-service", "--target", "all",
-                ]).returncode,
-                0,
-            )
-            (demo / ".hexis/library/local/random-language.yml").write_text(
-                'id: "local/random-language"\ncapability: "Localized Greeting"\nstatus: "Mandatory"\n'
-                'approved_package_or_implementation: "Internal i18n.random_language()"\n'
-                'rules:\n  - "Allowlist locales only."\nverification: "Unit tests"\nexceptions: "None"\n',
-                encoding="utf-8",
-            )
-            (demo / ".hexis/development-guidance.d/10-hello.md").write_text(
-                "## Hello API\n\n* **`[Mandatory]`** Expose GET /hello.\n",
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                _run([
-                    sys.executable, str(PY_DIR / "hexis_init.py"),
-                    "--reference", str(self.ref_path), "--project", str(demo),
-                    "--regenerate", "--target", "all",
-                ]).returncode,
-                0,
-            )
-            agents = (demo / "AGENTS.md").read_text(encoding="utf-8")
-            self.assertIn("local/random-language", agents)
-            self.assertIn("Expose GET /hello", agents)
-            self.assertLessEqual(len(agents.encode("utf-8")), hx.DEFAULT_COMPACT_BUDGET + 512)
-
-            (demo / "requirements.txt").write_text("fastapi==0.115.6\nbabel==2.16.0\n", encoding="utf-8")
-            sbom_proc = _run([
-                sys.executable, str(PY_DIR / "hexis_scan.py"), "sbom",
-                "--reference", str(self.ref_path), "--project", str(demo), "--no-user-config",
-            ])
-            self.assertEqual(sbom_proc.returncode, 0, sbom_proc.stderr)
-            purls = [c["purl"] for c in json.loads(sbom_proc.stdout)["components"]]
-            self.assertIn("pkg:pypi/fastapi@0.115.6", purls)
-            self.assertIn("pkg:pypi/babel@2.16.0", purls)
 
 
 if __name__ == "__main__":

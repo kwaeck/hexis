@@ -1,13 +1,14 @@
 # Hexis Hands-On Quick Start (5-Minute Walkthrough)
 
-This walkthrough takes you from an empty directory to a working **Hello World i18n API** with:
+Build a small project around a multilingual **Hello World API** and check the generated code with Hexis. You will create the following files and outputs.
+
 - Hexis profiles & `.hexis.json` configuration
 - A customized software library (excluding unused packages + adding an internal `local/random-language` library)
 - A local guidance drop-in under `.hexis/development-guidance.d/`
 - Compiled LLM instructions (`AGENTS.md`, `.claude/rules/hexis.md`, `.agents/rules/hexis.md`)
 - A live security scan (`hexis_scan.py scan`) and a CycloneDX 1.5 SBOM (`hexis_scan.py sbom`)
 
-Everything below is copy-pasteable and uses only stock `python3` (3.11+).
+Run the Bash blocks in order in one terminal. The Hexis steps use Python 3.11+ and standard shell tools. They write and scan the sample API source without installing its packages or starting a server. Running the API separately requires FastAPI and Uvicorn. The final third-party scanner commands are optional.
 
 ---
 
@@ -17,9 +18,10 @@ Run this from the root of your `hexis` checkout:
 
 ```bash
 export HEXIS_DIR="$(pwd)"
-export DEMO_DIR="/tmp/hexis-hello-api"
-rm -rf "$DEMO_DIR" && mkdir -p "$DEMO_DIR"
-cd "$DEMO_DIR"
+DEMO_DIR="$(mktemp -d "${TMPDIR:-/tmp}/hexis-hello-api.XXXXXXXX")" || exit 1
+export DEMO_DIR
+cd "$DEMO_DIR" || exit 1
+printf 'Demo project at %s\n' "$DEMO_DIR"
 ```
 
 ---
@@ -60,12 +62,12 @@ cat > .hexis/library/local/random-language.yml <<'EOF'
 id: "local/random-language"
 capability: "Localized Greeting & Random Language Selection"
 status: "Mandatory"
-approved_package_or_implementation: "Internal i18n.random_language() helper backed by Babel locale codes"
+approved_package_or_implementation: "Internal i18n.random_language() helper using the keys in GREETINGS"
 reference_example: "from app.i18n import random_language, greeting_for"
 rules:
   - "Only return locales from the explicit SUPPORTED_LOCALES allowlist (en, de, fr, es, ja)."
   - "Use secrets.choice() or a seeded random.Random instance in tests for deterministic verification."
-verification: "Unit tests covering allowlist membership and fallback to 'en' on unknown locale"
+verification: "Verify supported languages, random selection when omitted and HTTP 400 for unsupported or empty lang"
 exceptions: "None"
 EOF
 ```
@@ -91,12 +93,18 @@ EOF
 
 ### C. Exclude unused upstream entries in `.hexis.json`
 
-Update `.hexis.json` to drop database/migration recommendations we don't use (you can list all library IDs with `hexis_init.py --list`):
+The example excludes relational persistence. The `hexis_init.py --list` command lists groups and counts. To see individual IDs, run the following command before updating the configuration.
+
+```bash
+python3 -c 'import json, sys; print(*sorted(json.load(open(sys.argv[1]))["library"]), sep="\n")' "$HEXIS_DIR/hexis.json"
+```
+
+Replace the demo configuration with this selection.
 
 ```bash
 cat > .hexis.json <<'EOF'
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "profiles": ["general", "python", "fastapi"],
   "library": [
     "engineering-foundations/*",
@@ -120,7 +128,7 @@ cat > .hexis/development-guidance.d/10-hello-i18n.md <<'EOF'
 ## Hello World i18n API Contract
 
 * **`[Mandatory]`** Expose `GET /hello` returning JSON `{"locale": "<code>", "message": "<greeting>"}`.
-* **`[Mandatory]`** Accept an optional `?lang=<code>` query parameter validated against `SUPPORTED_LOCALES`; when omitted, pick a language via `local/random-language`.
+* **`[Mandatory]`** Accept an optional `?lang=<code>` query parameter validated against `SUPPORTED_LOCALES`; when omitted, pick a language via `local/random-language`. Return HTTP 400 for an unsupported or empty value.
 EOF
 ```
 
@@ -140,20 +148,19 @@ python3 "$HEXIS_DIR/implementations/python/hexis_init.py" \
 grep -E "local/random-language|python/http-client|Hello World i18n" AGENTS.md
 ```
 
-At this point, you can open Claude Code, Codex, or Antigravity in `$DEMO_DIR` and ask it to implement the API according to `AGENTS.md`.
+You can inspect the instructions in any of the three agents. For a reproducible run, use the exact files below and keep agent edits for later.
 
 ---
 
 ## 5. Add the sample Hello World API & dependencies
 
-Create a minimal `requirements.txt` and `app/` package (including `random_language()`):
+Write the sample files. In a running service, `GET /hello?lang=de` returns `{"locale":"de","message":"Hallo, Welt!"}`. Omitting `lang` selects a random supported locale. Unknown or empty values produce HTTP 400.
 
 ```bash
 mkdir -p app
 cat > requirements.txt <<'EOF'
 fastapi==0.115.6
 uvicorn==0.34.0
-babel==2.16.0
 EOF
 
 cat > app/i18n.py <<'EOF'
@@ -175,7 +182,7 @@ def random_language() -> str:
 
 
 def greeting_for(locale: str | None = None) -> dict[str, str]:
-    chosen = locale if locale in GREETINGS else random_language()
+    chosen = random_language() if locale is None else locale
     return {"locale": chosen, "message": GREETINGS[chosen]}
 EOF
 
@@ -199,7 +206,7 @@ EOF
 
 ## 6. Run the Hexis security scan (see it catch a bug, then fix it)
 
-First, run the scan on the clean code:
+Scan the sample. Expect eight active checks and zero findings. The file count depends on the contents of the directory.
 
 ```bash
 python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
@@ -208,15 +215,22 @@ python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
   --no-user-config
 ```
 
-Now introduce a deliberate bug (`verify=False` in an HTTP call) and re-run:
+Write a sample with an intentional TLS error. The scanner reads this file as text. Do not execute it. Expect a finding on line 2 and scanner exit code 1.
 
 ```bash
 printf 'import httpx\nhttpx.get("https://example.com", verify=False)\n' > app/debug_client.py
 
-python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
+(
+  rc=0
+  result="$(python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
   --reference "$HEXIS_DIR/hexis.json" \
   --project . \
-  --no-user-config || true
+  --no-user-config)" || rc=$?
+  printf '%s\n' "$result"
+  test "$rc" -eq 1 &&
+    printf '%s\n' "$result" | grep -Fq 'app/debug_client.py:2 [ERROR] (python/no-tls-verify-false -> python/http-client)' ||
+    { echo "Expected the TLS finding and exit 1, got exit $rc" >&2; exit 1; }
+)
 ```
 
 Notice it flags `app/debug_client.py:2 [ERROR] (python/no-tls-verify-false -> python/http-client)` with a concrete fix. Remove the bad file and verify it passes again:
@@ -230,7 +244,7 @@ python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
   --no-user-config
 ```
 
-Generate a focused security-review brief to hand to your LLM before opening a PR:
+Generate a security review brief. It includes your local API contract, mandatory engineering constraints, static scan findings, and automatically discovered application files (`app/main.py` and `app/i18n.py`) while excluding generated Hexis context:
 
 ```bash
 python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
@@ -238,9 +252,9 @@ python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" scan \
   --project . \
   --no-user-config \
   --format review-prompt \
-  --output /tmp/security-review.md
+  --output "$DEMO_DIR/security-review.md"
 
-head -n 25 /tmp/security-review.md
+head -n 25 "$DEMO_DIR/security-review.md"
 ```
 
 ---
@@ -259,7 +273,7 @@ python3 "$HEXIS_DIR/implementations/python/hexis_scan.py" sbom \
 cat sbom.cdx.json
 ```
 
-You can now feed `sbom.cdx.json` directly into any downstream vulnerability scanner:
+Expect two components, FastAPI and Uvicorn. With this requirements file Hexis inventories only the direct pins. It does not resolve transitive dependencies or check for known vulnerabilities. If you already have a compatible scanner installed, you can run one of these optional commands.
 
 ```bash
 # osv-scanner --sbom=sbom.cdx.json
@@ -268,6 +282,8 @@ You can now feed `sbom.cdx.json` directly into any downstream vulnerability scan
 ```
 
 ---
+
+The generated files remain under the unique directory printed in step 0. Repeating the tutorial creates a new directory.
 
 ## Next Steps
 

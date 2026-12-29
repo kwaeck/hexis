@@ -1,5 +1,5 @@
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "profiles": ["general", "rust", "vue3", "local-first"],
   "rules": {
     "vue3.services": "Use the project's /api/v1/ service boundary. Preserve origin, session and CSRF checks. Never open the store directly from the UI."
